@@ -560,7 +560,7 @@ try {
     check(Math.abs(panel.x - 450) <= 1 && Math.abs(panel.y - 200) <= 1, "the panel opens where the menu stood", panel);
     check(rows.length === 12 && rows.every((r, i) => i === 0 || r.top >= rows[i - 1].bottom - 3.5), "the panel's twelve rows are stacked, each below the one before", rows);
     const names = await evaluate(`[...document.querySelectorAll(".setting")].map((r) => r.querySelector(".setting-name")?.textContent || r.textContent)`);
-    check(js(names) === js(["文字サイズ", "行送り", "行の文字数", "行の文字数を優先", "揃え", "組方向", "書体", "欧文書体", "欧文の大きさ", "和欧間", "禁則", "約物の詰め"]), "the panel lists the settings in the table's order", names);
+    check(js(names) === js(["文字サイズ", "行送り", "行の文字数", "行の文字数を優先", "組方向", "揃え", "書体", "欧文書体", "欧文の大きさ", "和欧間", "禁則", "約物の詰め"]), "the panel lists the settings in the table's order", names);
     const values = await evaluate(`[...document.querySelectorAll(".setting-value")].map((v) => v.textContent)`);
     check(js(values) === js(["18px", "1.90字", "40字"]), "continuous values show their number with the unit, 行送り at 1.90字", values);
     const lines = await evaluate(`(() => { const ys = [...new Set([...document.querySelectorAll(".mms-para")][0].querySelectorAll("tspan[data-run]").values().map((t) => Number(t.getAttribute("y"))))]; return ys.slice(0, 2); })()`);
@@ -953,7 +953,7 @@ try {
     await shot("panel-keyboard");
     await press("ArrowLeft");
     await waitFor(`window.__memoSheet.appearance().linePitch === ${gap}`, "ArrowLeft narrows it back");
-    for (let i = 0; i < 3; i++) await press("ArrowDown");
+    for (let i = 0; i < 4; i++) await press("ArrowDown");
     await press("Enter");
     await waitFor(`document.querySelector('.setting[data-id="align"] .drop').dataset.open === 'true'`, "Enter on 揃え opens its list");
     await press("ArrowDown");

@@ -4,7 +4,7 @@ import { LINE_PITCH, MEASURE, SETTINGS, SIZE, formatValue, fraction, settled } f
 
 describe("the settings table", () => {
   it("lists the twelve settings in the panel's order", () => {
-    expect(SETTINGS.map((s) => s.label)).toEqual(["文字サイズ", "行送り", "行の文字数", "行の文字数を優先", "揃え", "組方向", "書体", "欧文書体", "欧文の大きさ", "和欧間", "禁則", "約物の詰め"]);
+    expect(SETTINGS.map((s) => s.label)).toEqual(["文字サイズ", "行送り", "行の文字数", "行の文字数を優先", "組方向", "揃え", "書体", "欧文書体", "欧文の大きさ", "和欧間", "禁則", "約物の詰め"]);
   });
 
   it("offers 和欧間 as なし, 八分 and 四分, with 四分 the default", () => {
