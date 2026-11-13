@@ -119,3 +119,5 @@ sheet.focus();
 void restoreDraft().then((draft) => {
   if (draft !== null && !touched && sheet.text() === "") doc.adoptUnsaved(draft.text);
 });
+
+if (__MEMO_TAURI__) void import("./host/selftest").then((t) => t.runSelfTestIfAsked(sheet, container));
