@@ -3,6 +3,7 @@ import "./style.css";
 import { COMMANDS, SETTINGS_COMMAND, contextMenu } from "./app/commands";
 import type { AppContext } from "./app/command-types";
 import { installEscapeFullscreen } from "./app/escape-fullscreen";
+import { installHaze } from "./app/haze";
 import { sheetAppearance } from "./app/appearance";
 import { createDocumentSession } from "./app/document";
 import { typesetMenus } from "./app/menu-type";
@@ -126,6 +127,8 @@ for (const tier of [container, notesTier]) {
     { capture: true },
   );
 }
+
+installHaze(window);
 
 let touched = false;
 workspace.onChange(() => {

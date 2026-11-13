@@ -14,6 +14,9 @@ html, body { margin: 0; height: 100%; background: var(--paper); color: var(--ink
 /* clip, not hidden: a note's hidden textarea may sit outside the tier, and a clipped box cannot be scrolled to it. */
 #notes { box-sizing: border-box; overflow: clip; border-top: 1px solid color-mix(in srgb, var(--edge) 50%, var(--paper)); }
 #notes[hidden] { display: none; }
+/* The heat haze while text arrives by voice (src/app/haze.ts). Each paragraph of the text and each note is
+   filtered by itself: WebKit leaves a scrolled layer out of a filter set on its container. */
+html[data-haze="on"] #sheet .mms-para, html[data-haze="on"] #notes .note { filter: url(#memo-haze); }
 .note { position: absolute; top: 0; bottom: 0; }
 .note-sheet { position: absolute; inset: 0; }
 .note-number {
