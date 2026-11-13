@@ -1741,6 +1741,17 @@ try {
     }
 
     await evaluate(`window.__memoFile.open("")`);
+    {
+      await sheet("setText('吾輩は猫である')");
+      await select(3);
+      await press("j", "meta");
+      await frames();
+      check((await inspect()).notes.length === 0, "Mod+J with no selection makes no note", await inspect());
+      await select(3, 4);
+      await press("j", "meta");
+      await waitFor(`window.__memoNotes().notes.length === 1 && window.__memoNotes().editing !== null && document.activeElement?.closest?.("#notes .note") !== null`, "Mod+J on a selection makes a note and puts the caret in it");
+      await evaluate(`window.__memoFile.open("")`);
+    }
     await press("k", "meta");
     await waitFor(panelOpen, "Mod+K opens the panel in なんクリ");
     await settle();

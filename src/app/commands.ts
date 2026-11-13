@@ -57,6 +57,9 @@ const fullscreenCommand: Leaf = plain(
 export const SETTINGS_COMMAND: Leaf = plain("settings", "設定…", (app) => app.ui.openSettings(), { shortcut: "Mod+K" });
 
 /** The context menu, top to bottom, plus the leaves reached by their shortcut alone. */
+/** Listed by contextMenu() when a string can be annotated; in the tree only so that its shortcut is registered. */
+export const CREATE_NOTE: Leaf = plain("note.create", "注釈", (app) => app.notes.create(), { shortcut: "Mod+J", hidden: true, onSelection: true, enabled: (app) => app.notes.canCreate() });
+
 export const COMMANDS: Branch = {
   kind: "branch",
   id: "root",
@@ -90,13 +93,13 @@ export const COMMANDS: Branch = {
     rule("rule.find"),
     fullscreenCommand,
     SETTINGS_COMMAND,
+    CREATE_NOTE,
     sized("size.larger", "大きく", "Mod+=", (a) => ({ ...a, size: nextSize(a.size, 1) })),
     sized("size.smaller", "小さく", "Mod+-", (a) => ({ ...a, size: nextSize(a.size, -1) })),
     sized("size.reset", "標準の大きさ", "Mod+0", (a) => ({ ...a, size: DEFAULT_APPEARANCE.size })),
   ],
 };
 
-export const CREATE_NOTE: Leaf = plain("note.create", "注釈", (app) => app.notes.create(), { onSelection: true });
 export const DELETE_NOTE: Leaf = plain("note.delete", "注釈を削除", (app) => app.notes.delete(), { onSelection: true });
 
 /** The note rows the editor state calls for. They follow the clipboard rows. */

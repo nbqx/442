@@ -35,6 +35,7 @@ describe("deriveShortcuts", () => {
     "Mod+=": "size.larger",
     "Mod+-": "size.smaller",
     "Mod+0": "size.reset",
+    "Mod+J": "note.create",
   };
   const derived = (isMac: boolean, reserved: readonly string[] = []) => Object.fromEntries(deriveShortcuts(COMMANDS, isMac, reserved).map((s) => [s.chord, s.node.id]));
   const without = (chord: string, isMac = true) =>
@@ -149,13 +150,13 @@ describe("the command tree", () => {
     expect(contextMenu(app).map(labelOf)).toEqual(listed(rootChildren()));
   });
 
-  it("runs the note rows through the app's note commands, and never lists them in the tree the shortcuts come from", async () => {
+  it("runs the note rows through the app's note commands, and keeps 注釈 in the tree only as a hidden leaf for its shortcut", async () => {
     const { app, notes } = stubApp();
     notes.creatable = true;
     notes.deletable = true;
     for (const row of contextMenu(app)) if (row.kind === "leaf" && row.id.startsWith("note.")) await row.run(app);
     expect(notes.calls).toEqual(["create", "delete"]);
-    expect(all(rootChildren()).filter((n) => n.id.startsWith("note."))).toEqual([]);
+    expect(all(rootChildren()).filter((n) => n.id.startsWith("note.")).map((n) => [n.id, n.kind === "rule" ? null : n.hidden])).toEqual([["note.create", true]]);
   });
 
   it("disables cut and copy without a selection", () => {
