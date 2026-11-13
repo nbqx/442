@@ -16,7 +16,14 @@ export const CLASS = {
 } as const;
 
 export const PAPER = "#ffffff";
-export const INK = "#1a1a1a";
+
+/** The custom property a host sets, on the container or any ancestor, to choose the ink. */
+export const INK_PROPERTY = "--memo-ink";
+/** The only ink literal in the core and the app. Everything inked derives from INK_PROPERTY. */
+export const DEFAULT_INK = "#808080";
+
+const INK = `var(${INK_PROPERTY},${DEFAULT_INK})`;
+const tint = (percent: number): string => `color-mix(in srgb,${INK} ${percent}%,transparent)`;
 
 const CSS = `
 .${CLASS.root}{position:relative;width:100%;height:100%;overflow:hidden;background:${PAPER};color:${INK};cursor:text}
@@ -29,9 +36,9 @@ const CSS = `
 .${CLASS.text}{user-select:none;-webkit-user-select:none}
 .${CLASS.paragraph}{position:absolute}
 .${CLASS.highlight},.${CLASS.selection},.${CLASS.composition},.${CLASS.caret}{position:absolute}
-.${CLASS.highlight}{background:rgba(26,26,26,.08)}
-.${CLASS.currentHighlight}{background:rgba(26,26,26,.08);box-shadow:inset 0 0 0 1px ${INK}}
-.${CLASS.selection}{background:rgba(26,26,26,.16)}
+.${CLASS.highlight}{background:${tint(10)}}
+.${CLASS.currentHighlight}{background:${tint(10)};box-shadow:inset 0 0 0 1px ${INK}}
+.${CLASS.selection}{background:${tint(20)}}
 .${CLASS.composition}{background:${INK}}
 .${CLASS.caret}{background:${INK}}
 .${CLASS.caret}[data-look="hidden"]{visibility:hidden}

@@ -14,11 +14,15 @@ export interface TypeChoice {
   readonly latin: { readonly kind: "followJapanese" } | { readonly kind: "family"; readonly family: string };
 }
 
-/** Applies to every line of the document. In tbRl start is the top of the column and end is the bottom. */
-export type Align = "justify" | "start" | "center" | "end";
+export const DIRECTIONS: readonly Direction[] = ["lrTb", "tbRl"];
 
+export const ALIGNS = ["justify", "start", "center", "end"] as const;
+/** Applies to every line of the document. In tbRl start is the top of the column and end is the bottom. */
+export type Align = (typeof ALIGNS)[number];
+
+export const PUNCTUATIONS = ["contextual", "full", "half"] as const;
 /** How wide a punctuation mark is set: by its neighbours (stone's squeezing), always one em, or always half. */
-export type Punctuation = "contextual" | "full" | "half";
+export type Punctuation = (typeof PUNCTUATIONS)[number];
 
 export interface Appearance {
   readonly direction: Direction;

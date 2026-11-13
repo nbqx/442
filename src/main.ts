@@ -1,4 +1,4 @@
-import { mount, type SheetHandle } from "@memo/sheet";
+import { DEFAULT_INK, INK_PROPERTY, mount, type SheetHandle } from "@memo/sheet";
 import "./style.css";
 import { COMMANDS } from "./app/commands";
 import type { AppContext } from "./app/command-types";
@@ -32,6 +32,8 @@ const reportError = (e: unknown): void => console.error(e);
 
 const container = document.getElementById("sheet");
 if (container === null) throw new Error("#sheet is missing");
+
+document.documentElement.style.setProperty(INK_PROPERTY, DEFAULT_INK);
 
 const storage = safeStorage();
 const initial = loadSettings(storage);

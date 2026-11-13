@@ -1,5 +1,8 @@
 import {
+  ALIGNS,
   DEFAULT_APPEARANCE as SHEET_DEFAULT,
+  DIRECTIONS,
+  PUNCTUATIONS,
   SIZE_STEPS,
   type Align,
   type Appearance,
@@ -10,10 +13,8 @@ import {
 } from "@memo/sheet";
 
 export type { Align, Appearance, Direction, FontClass, Punctuation, TypeChoice };
+export { ALIGNS, DIRECTIONS, PUNCTUATIONS };
 
-export const DIRECTIONS: readonly Direction[] = ["lrTb", "tbRl"];
-export const ALIGNS: readonly Align[] = ["justify", "start", "center", "end"];
-export const PUNCTUATIONS: readonly Punctuation[] = ["contextual", "full", "half"];
 export const FONT_CLASSES: readonly FontClass[] = ["serif", "sans-serif"];
 
 export const LIMITS = {

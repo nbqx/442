@@ -53,7 +53,7 @@ export function toLogical(surface: Surface, point: Point): LogicalPoint {
   return { inline: point.y, block: surface.blockSize - point.x };
 }
 
-export const CARET_THICKNESS = 1;
+export const CARET_THICKNESS = 2;
 
 function inlineStartOf(ctx: StoneContext, run: Run): number {
   if (ctx.direction === "lrTb") return run.frame.x;

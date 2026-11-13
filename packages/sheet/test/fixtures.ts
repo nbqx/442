@@ -1,10 +1,9 @@
 import { FixedMeasurer, type Direction } from "@non-standardworld/stone-engine.js";
-import { DEFAULT_APPEARANCE, type Align, type Appearance } from "../src/appearance";
+import { DEFAULT_APPEARANCE, type Appearance } from "../src/appearance";
+export { ALIGNS, DIRECTIONS } from "../src/appearance";
 import { LayoutStore, type DocLayout } from "../src/layout-store";
 import { resolveLayout, type ResolvedLayout } from "../src/resolve-layout";
 
-export const DIRECTIONS: readonly Direction[] = ["lrTb", "tbRl"];
-export const ALIGNS: readonly Align[] = ["justify", "start", "center", "end"];
 
 /** Every setting that changes how a line is composed, one at a time away from the defaults. */
 export const COMPOSITIONS: readonly (readonly [string, Partial<Appearance>])[] = [

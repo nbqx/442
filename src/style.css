@@ -1,4 +1,4 @@
-:root { --paper: #ffffff; --ink: #1a1a1a; --pale: #9a9a9a; --hair: #d4d4d4; }
+:root { --paper: #ffffff; --ink: var(--memo-ink); --pale: color-mix(in srgb, var(--ink) 55%, var(--paper)); --hair: color-mix(in srgb, var(--ink) 30%, var(--paper)); }
 html, body { margin: 0; height: 100%; background: var(--paper); color: var(--ink); }
 #sheet { position: fixed; inset: 0; background: var(--paper); }
 

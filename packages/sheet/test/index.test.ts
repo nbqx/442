@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import * as sheet from "../src/index";
 
 test("the entry file exports only the public values", () => {
-  expect(Object.keys(sheet).sort()).toEqual(["DEFAULT_APPEARANCE", "GAP_STEPS", "SIZE_STEPS", "isSheetKey", "mount", "range"]);
+  expect(Object.keys(sheet).sort()).toEqual(["ALIGNS", "DEFAULT_APPEARANCE", "DEFAULT_INK", "DIRECTIONS", "GAP_STEPS", "INK_PROPERTY", "PUNCTUATIONS", "SIZE_STEPS", "isSheetKey", "mount", "range"]);
 });
 
 test("range orders its ends, so a TextRange never runs backwards", () => {
