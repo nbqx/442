@@ -29,8 +29,18 @@ export interface FontCatalog {
   has(family: string): boolean;
 }
 
+export interface FullscreenControl {
+  /** The platform's answer as last reported, never a flag the app keeps. */
+  isOn(): boolean;
+  /** Resolves once asked, and also when the platform refuses: the state stays what isOn reports. */
+  set(on: boolean): Promise<void>;
+  /** Fires when the platform's state changes by any means, the app's own request included. */
+  onChange(listener: (on: boolean) => void): () => void;
+}
+
 export interface Host {
   readonly kind: "browser" | "tauri";
   readonly files: FileHost;
   readonly fonts: FontCatalog;
+  readonly fullscreen: FullscreenControl;
 }

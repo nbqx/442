@@ -3,7 +3,7 @@ import type { Branch, CommandNode, Leaf } from "../src/app/command-types";
 import { range } from "@memo/sheet";
 import { COMMANDS, contextMenu, pressKeepsSelection } from "../src/app/commands";
 import { BROWSER_RESERVED_CHORDS, canonicalChord, chordOf, deriveShortcuts, formatChord } from "../src/app/shortcuts";
-import { stubApp } from "./helpers";
+import { stubApp, stubFullscreen } from "./helpers";
 
 function leaf(id: string, shortcut?: string): Leaf {
   return { kind: "leaf", id, label: id, run: () => undefined, ...(shortcut === undefined ? {} : { shortcut }) };
@@ -25,6 +25,7 @@ const find = (id: string): CommandNode => {
 describe("deriveShortcuts", () => {
   const MAC_CHORDS = {
     "Mod+K": "settings",
+    "Mod+Ctrl+F": "view.fullscreen",
     "Mod+N": "file.new",
     "Mod+O": "file.open",
     "Mod+S": "file.save",
@@ -36,7 +37,8 @@ describe("deriveShortcuts", () => {
     "Mod+0": "size.reset",
   };
   const derived = (isMac: boolean, reserved: readonly string[] = []) => Object.fromEntries(deriveShortcuts(COMMANDS, isMac, reserved).map((s) => [s.chord, s.node.id]));
-  const without = (chord: string) => Object.fromEntries(Object.entries(MAC_CHORDS).filter(([c]) => c !== chord));
+  const without = (chord: string, isMac = true) =>
+    Object.fromEntries(Object.entries(MAC_CHORDS).filter(([c]) => c !== chord).map(([c, id]) => [isMac || c !== "Mod+Ctrl+F" ? c : "F11", id]));
 
   it("derives every chord from the tree on macOS when the host reserves none, as in the desktop build", () => {
     expect(derived(true)).toEqual(MAC_CHORDS);
@@ -45,7 +47,16 @@ describe("deriveShortcuts", () => {
   it("drops only Mod+N, which a browser keeps for a new window, from the browser build on either platform", () => {
     expect(BROWSER_RESERVED_CHORDS).toEqual(["Mod+N"]);
     expect(derived(true, BROWSER_RESERVED_CHORDS)).toEqual(without("Mod+N"));
-    expect(derived(false, BROWSER_RESERVED_CHORDS)).toEqual(without("Mod+N"));
+    expect(derived(false, BROWSER_RESERVED_CHORDS)).toEqual(without("Mod+N", false));
+  });
+
+  it("binds 全画面表示 to Ctrl+Cmd+F on macOS and F11 elsewhere, where F11 is no sheet key and Ctrl+F stays the caret's", () => {
+    expect(derived(true)["Mod+Ctrl+F"]).toBe("view.fullscreen");
+    expect(derived(false)["F11"]).toBe("view.fullscreen");
+    expect(derived(false)["Mod+Ctrl+F"]).toBeUndefined();
+    expect(derived(true)["F11"]).toBeUndefined();
+    expect(derived(true)["Ctrl+F"]).toBeUndefined();
+    expect(derived(true, BROWSER_RESERVED_CHORDS)["Mod+Ctrl+F"]).toBe("view.fullscreen");
   });
 
   it("matches a reserved chord written in another modifier order", () => {
@@ -53,7 +64,7 @@ describe("deriveShortcuts", () => {
   });
 
   it("leaves Ctrl+N to the sheet's next-line motion off macOS, so 新規 is reached through the menu there", () => {
-    expect(derived(false)).toEqual(without("Mod+N"));
+    expect(derived(false)).toEqual(without("Mod+N", false));
   });
 
   it("throws on a duplicate chord, naming both nodes", () => {
@@ -109,7 +120,7 @@ describe("the command tree", () => {
   const listed = (nodes: readonly CommandNode[]): string[] => nodes.filter((n) => n.kind === "rule" || n.hidden !== true).map(labelOf);
 
   it("lists the context menu's rows in order, with rules between the groups", () => {
-    expect(listed(rootChildren())).toEqual(["ファイル", "コピー", "貼り付け", "切り取り", "—", "すべて選択", "検索…", "置換…", "—", "設定…"]);
+    expect(listed(rootChildren())).toEqual(["ファイル", "コピー", "貼り付け", "切り取り", "—", "すべて選択", "検索…", "置換…", "—", "全画面表示", "設定…"]);
   });
 
   it("puts the file commands in the ファイル branch", () => {
@@ -132,6 +143,27 @@ describe("the command tree", () => {
       if (n.kind !== "leaf") throw new Error("leaf expected");
       expect(n.enabled?.(app)).toBe(false);
     }
+  });
+
+  it("puts 全画面表示 last but one, in the group above 設定…", () => {
+    const labels = listed(rootChildren());
+    expect(labels.slice(-3)).toEqual(["—", "全画面表示", "設定…"]);
+  });
+
+  it("shows ✓ on 全画面表示 as the host reports it and toggles to the opposite", async () => {
+    const fullscreen = stubFullscreen(false);
+    const { app } = stubApp({ fullscreen });
+    const n = find("view.fullscreen");
+    if (n.kind !== "leaf") throw new Error("leaf expected");
+    expect(n.checked?.(app)).toBe(false);
+    await n.run(app);
+    expect(fullscreen.calls).toEqual([true]);
+    fullscreen.report(true);
+    expect(n.checked?.(app)).toBe(true);
+    await n.run(app);
+    expect(fullscreen.calls).toEqual([true, false]);
+    fullscreen.report(false);
+    expect(n.checked?.(app)).toBe(false);
   });
 
   it("asks before 新規 and 開く discard unsaved text, and not when the text is saved", () => {

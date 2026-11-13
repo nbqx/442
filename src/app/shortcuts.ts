@@ -45,7 +45,7 @@ export function deriveShortcuts(root: Branch, isMac: boolean, reserved: readonly
   const visit = (node: CommandNode): void => {
     if (node.kind === "rule") return;
     if (node.shortcut !== undefined) {
-      const chord = canonicalChord(node.shortcut);
+      const chord = canonicalChord(typeof node.shortcut === "string" ? node.shortcut : isMac ? node.shortcut.mac : node.shortcut.other);
       const existing = table.get(chord);
       if (existing !== undefined) throw new Error(`duplicate shortcut ${chord}: ${existing.node.id} and ${node.id}`);
       table.set(chord, { chord, node });

@@ -1,13 +1,17 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The sheet's file handles and the installed font list. Nothing from core or the dialog plugin.",
+  "description": "The sheet's file handles and the installed font list. From core only the window's full screen state and the resize event that reports it.",
   "windows": ["main"],
   "permissions": [
     "allow-pick-open",
     "allow-pick-save",
     "allow-read-file",
     "allow-write-file-atomic",
-    "allow-list-font-families"
+    "allow-list-font-families",
+    "core:window:allow-is-fullscreen",
+    "core:window:allow-set-fullscreen",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
   ]
 }

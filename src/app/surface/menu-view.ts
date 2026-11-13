@@ -2,7 +2,7 @@ import { element, type Point } from "./dom";
 
 export type MenuItem =
   | { readonly kind: "rule" }
-  | { readonly kind: "item"; readonly label: string; readonly key: string; readonly enabled: boolean };
+  | { readonly kind: "item"; readonly label: string; readonly key: string; readonly enabled: boolean; readonly checked: boolean };
 
 export interface MenuEvents {
   point(index: number, at: Point): void;
@@ -58,6 +58,7 @@ export function createMenuView(parent: HTMLElement, name: string, events: MenuEv
             row.disabled = !item.enabled;
             row.dataset["index"] = String(i);
             row.setAttribute("role", "menuitem");
+            if (item.checked) row.dataset["checked"] = "true";
             row.append(element("span", "menu-label", item.label), element("kbd", "menu-key", item.key));
             rows.push(row);
             return row;

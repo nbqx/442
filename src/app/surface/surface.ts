@@ -111,13 +111,13 @@ export function createSurface(deps: SurfaceDeps): SurfaceControl {
   };
   const isEnabled = (node: CommandNode): boolean => node.kind !== "rule" && (node.kind !== "leaf" || node.enabled?.(app) !== false);
   const itemOf = (node: CommandNode): MenuItem =>
-    node.kind === "rule" ? { kind: "rule" } : { kind: "item", label: node.label, key: keyOf(node), enabled: isEnabled(node) };
+    node.kind === "rule" ? { kind: "rule" } : { kind: "item", label: node.label, key: keyOf(node), enabled: isEnabled(node), checked: node.kind === "leaf" && node.checked?.(app) === true };
 
   const subNodes = (sub: Submenu): readonly CommandNode[] => listed(sub.branch.children);
   const subItems = (sub: Submenu): readonly MenuItem[] =>
     sub.asking === null
       ? subNodes(sub).map(itemOf)
-      : [{ kind: "item", label: sub.asking.question, key: "", enabled: true }];
+      : [{ kind: "item", label: sub.asking.question, key: "", enabled: true, checked: false }];
 
   const motionAppearance = (): Appearance => {
     let a = committed();
@@ -760,6 +760,8 @@ export function createSurface(deps: SurfaceDeps): SurfaceControl {
   window.addEventListener("resize", () => {
     if (state.kind === "panel") render();
   });
+
+  app.host.fullscreen.onChange(() => close("finish"));
 
   function invoke(node: Invocable): void {
     if (sheet.info().composing) return;

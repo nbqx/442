@@ -98,3 +98,25 @@ readable text.
 
 Expected: the list opens within a second or two and shows installed Japanese families first.
 Every family in the list changes the text when you choose it. Write down a family that does not.
+
+## 10. Full screen
+
+Run this in the bundled app or `pnpm tauri:dev`, with the window focused. The self-test enters and
+leaves full screen too, but the process it starts is not an activated app, so it cannot show what
+a person sees when the window returns.
+
+1. Type `あいうえお`, then press the Left arrow twice so the caret sits inside the text.
+2. Right click the sheet. The last group lists 全画面表示 above 設定…, with no ✓. The hint reads
+   ⌃⌘F.
+3. Choose 全画面表示. Then right click again.
+4. Press Ctrl+Cmd+F, then right click.
+5. Click the green window button to leave full screen, then right click.
+6. Enter full screen, open the menu, and click the green button without closing the menu.
+7. Type `か` after each step above that returns to the window.
+
+Expected: step 3 fills the screen, hides the menu bar, and the menu is closed. The next menu shows
+✓. Step 4 leaves full screen and the ✓ is gone. Step 5 shows ✓ only if the window is in full
+screen. Step 6 leaves no menu open. In every case the caret is where you left it and `か` goes
+there. Write down any step where the caret jumps to the start of the text or typing does nothing
+until you click: the self-test saw the caret move to 0 and the window lose focus on leaving full
+screen, and this check tells whether a person sees it too.
