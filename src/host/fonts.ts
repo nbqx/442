@@ -55,7 +55,15 @@ export function dedupeFamilies(names: readonly string[]): FontFamily[] {
   return out;
 }
 
-function canvasMeasure(): MeasureText {
+/** Curated Japanese families first, then the rest in Japanese collation, deduplicated. */
+export function orderFamilies(names: readonly string[]): FontFamily[] {
+  const curated = new Set(CURATED_JAPANESE_FAMILIES);
+  const unique = [...new Set(names)];
+  unique.sort((a, b) => Number(curated.has(b)) - Number(curated.has(a)) || a.localeCompare(b, "ja"));
+  return dedupeFamilies(unique);
+}
+
+export function canvasMeasure(): MeasureText {
   const ctx = document.createElement("canvas").getContext("2d");
   if (ctx === null) return () => 0;
   return (font, text) => {
@@ -83,10 +91,7 @@ export function createBrowserFonts(): FontCatalog {
       if (window.queryLocalFonts !== undefined) {
         try {
           const local = await window.queryLocalFonts();
-          const curated = new Set(CURATED_JAPANESE_FAMILIES);
-          const names = [...new Set(local.map((f) => f.family))];
-          names.sort((a, b) => Number(curated.has(b)) - Number(curated.has(a)) || a.localeCompare(b, "ja"));
-          return { families: dedupeFamilies(names), source: "system" };
+          return { families: orderFamilies(local.map((f) => f.family)), source: "system" };
         } catch {
           // Permission denied or no user gesture: fall back to the probed list.
         }
