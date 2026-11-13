@@ -305,6 +305,13 @@ Recorded when Tab was fixed.
 - Tab inserts one tab character through the typing path, replacing a selection. Shift+Tab is kept from the browser and does nothing. During a composition both belong to the IME. In the menu and the panel Tab keeps the browser's meaning. The panel's controls are not tabbable, so Tab from the font filter moves focus to the sheet's textarea while the panel stays open.
 - A tab is a blank `TAB_EM` (2) em of the effective size long in both directions. The measurer handed to stone supplies the width, so layout, caret, selection and hit testing agree. stone has no tab stops, so tabs do not align columns. A tab that fits at a line end collapses to nothing under justification, as a trailing space does. One that does not fit starts the next line and keeps its 2 em.
 
+Recorded when tate-chu-yoko was set by ink.
+
+- `FaceProbe.figures` measures the ink of the ten numerals (`actualBoundingBoxLeft` and `Right`) in the Latin chain the sheet draws with. The result rides on `LatinPairing.figures`, so it shares the pairing's cache and is dropped with it on a font epoch change. It reaches `typeset()` through `LayoutKey.figures`, and the layout hash changes with it.
+- `typeset()` rewrites each tate-chu-yoko digit's advance between `measureRuns` and `Layouter`: a digit advances to the next digit's ink less `FIGURE_GAP_EM` (0.04 em of the Latin size), and the last digit advances its ink's right edge plus the first digit's left bearing. stone draws each digit at the start of its advance and centres the advances in the column (layout.ts `applyTateChuYokoTbRl`), so the inks land 0.04 em apart and centred. No position is moved after layout.
+- The proper home is stone's `applyTateChuYokoTbRl`, which centres by advances. Until stone measures ink, the app does it through the advances.
+- Measured in headless Chrome at 40 px: Palatino's `11` went from an ink gap of 5.6 px to 1.5 px, and the blanks either side of each pair now agree within 0.13 px.
+
 ## Open questions and risks
 
 - Can a 1em `wrap=off` textarea at the caret keep the IME candidate window next to our caret in WKWebView and WebKitGTK (IBus, Fcitx)? In particular, does a `vertical-rl` textarea make the OS lay the window out for vertical text? I could not verify this by reading.

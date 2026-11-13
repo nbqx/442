@@ -81,12 +81,12 @@ test("two digits stand upright as tate-chu-yoko in vertical writing and take no 
   expect(starts(place(text, "lrTb", { waou: "quarter" }))).toEqual([0, 12.5, 18, 26]);
 });
 
-test("with no 和欧間 the layout is stone's layoutText exactly", () => {
+test("with no 和欧間 and no numeral ink the layout is stone's layoutText exactly", () => {
   for (const direction of DIRECTIONS) {
     const { key } = resolve(direction, { waou: "none" });
     const size = direction === "lrTb" ? { width: key.lineLength } : { height: key.lineLength };
     const text = "東京Tokyoで2024年にAPIを公開した。macOSとWindowsで動く。".repeat(3);
-    const ours = typeset(text, key.options, withTabWidth(real), size, 0);
+    const ours = typeset(text, key.options, withTabWidth(real), size, 0, null);
     const stone = layoutText(text, key.options, withTabWidth(real), size);
     expect(ours.runs.map((r) => [r.frame, r.position, r.line])).toEqual(stone.runs.map((r) => [r.frame, r.position, r.line]));
   }

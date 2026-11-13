@@ -643,6 +643,94 @@ try {
   }
 
   {
+    const SIZE = 40;
+    const PITCH_40 = SIZE * 1.9;
+    const PAIRS = ["11", "12", "17", "71", "20"];
+    const SINGLES = ["1", "7"];
+    const COLUMNS = PAIRS.length + SINGLES.length;
+    const GAP_EM = 0.04;
+    const RASTER = 8;
+    const faces = [
+      ["mincho", { japanese: "Hiragino Mincho ProN", fallback: "serif", latin: { kind: "auto" } }],
+      ["gothic", { japanese: "Hiragino Sans", fallback: "sans-serif", latin: { kind: "auto" } }],
+    ];
+    await setText([...PAIRS, ...SINGLES].map((digits) => `あ${digits}い`).join("\n"));
+    for (const [name, type] of faces) {
+      await appear({ direction: "tbRl", size: SIZE, type });
+      await select(0);
+      await frames(3);
+      const measured = await evaluate(`(() => {
+        const RASTER = ${RASTER};
+        const em = ${SIZE};
+        const canvas = document.createElement("canvas");
+        const c = canvas.getContext("2d", { willReadFrequently: true });
+        const inkOf = (span, left) => {
+          const group = span.parentElement;
+          const size = Number(group.getAttribute("font-size"));
+          canvas.width = Math.ceil(em * 3 * RASTER);
+          canvas.height = Math.ceil(em * 2 * RASTER);
+          c.clearRect(0, 0, canvas.width, canvas.height);
+          c.font = group.getAttribute("font-style") + " " + group.getAttribute("font-weight") + " " + size * RASTER + "px " + group.getAttribute("font-family");
+          c.fillText(span.textContent, (Number(span.getAttribute("x")) - left + em) * RASTER, em * 1.5 * RASTER);
+          const { data } = c.getImageData(0, 0, canvas.width, canvas.height);
+          let first = Infinity;
+          let last = -Infinity;
+          for (let col = 0; col < canvas.width; col++) {
+            for (let row = 0; row < canvas.height; row++) {
+              if (data[(row * canvas.width + col) * 4 + 3] > 0) {
+                first = Math.min(first, col);
+                last = Math.max(last, col + 1);
+                break;
+              }
+            }
+          }
+          return { left: left - em + first / RASTER, right: left - em + last / RASTER, size };
+        };
+        return [...document.querySelectorAll(".mms-para svg")].map((svg) => {
+          const spans = [...svg.querySelectorAll("tspan[data-run]")];
+          const left = Number(spans.find((span) => span.textContent === "あ").getAttribute("x"));
+          const digits = spans.filter((span) => /^[0-9]$/.test(span.textContent));
+          const inks = digits.map((span) => inkOf(span, left));
+          return {
+            digits: digits.map((span) => span.textContent).join(""),
+            family: digits[0].parentElement.getAttribute("font-family"),
+            latinSize: inks[0].size,
+            gap: inks.length === 2 ? inks[1].left - inks[0].right : null,
+            leftBlank: inks[0].left - left,
+            rightBlank: left + em - inks[inks.length - 1].right,
+          };
+        });
+      })()`);
+      for (const m of measured) {
+        const gap = m.gap === null ? "" : `ink gap ${m.gap.toFixed(2)} px (target ${(GAP_EM * m.latinSize).toFixed(2)}), `;
+        console.log(`note  ${name} ${m.digits} in ${m.family.split(",")[0]} at ${m.latinSize.toFixed(2)} px: ${gap}left blank ${m.leftBlank.toFixed(2)} px, right blank ${m.rightBlank.toFixed(2)} px`);
+      }
+      const pairs = measured.filter((m) => m.gap !== null);
+      check(
+        pairs.length === PAIRS.length && pairs.every((m) => Math.abs(m.gap - GAP_EM * m.latinSize) < 0.5),
+        `${name}: the rasterised ink gap of each two-digit tate-chu-yoko (${PAIRS.join(" ")}) is ${GAP_EM} em of the Latin size within half a pixel`,
+        pairs.map((m) => [m.digits, m.gap, GAP_EM * m.latinSize]),
+      );
+      check(
+        measured.length === COLUMNS && measured.every((m) => Math.abs(m.leftBlank - m.rightBlank) < 0.5),
+        `${name}: the rasterised ink of every tate-chu-yoko, pairs and single digits, has equal blanks to its column's left and right within half a pixel`,
+        measured.map((m) => [m.digits, m.leftBlank, m.rightBlank]),
+      );
+      const kana = await evaluate(`(() => { const r = [...document.querySelectorAll(".mms-para tspan[data-run]")].find((s) => s.textContent === "あ").getBoundingClientRect(); return { x: r.x, y: r.y }; })()`);
+      await evaluate(`document.getElementById("elsewhere").focus()`);
+      await frames();
+      const { data } = await send("Page.captureScreenshot", {
+        format: "png",
+        clip: { x: kana.x - (COLUMNS - 1) * PITCH_40 - SIZE / 2, y: kana.y - SIZE / 4, width: (COLUMNS - 1) * PITCH_40 + SIZE * 2, height: SIZE * 3.5, scale: 4 },
+      });
+      await writeFile(join(SHOTS, `tate-chu-yoko-${name}.png`), Buffer.from(data, "base64"));
+      console.log(`shot  tate-chu-yoko-${name}.png`);
+      await evaluate("sheet.focus()");
+    }
+    await appear({});
+  }
+
+  {
     const hostile = `<script>window.pwned = 1</script><img src=x onerror="window.pwned = 2">"'&amp;</text></svg><b>bold</b>`;
     const family = `x"><script>window.pwned = 3</script><i a='`;
     await setText(hostile);

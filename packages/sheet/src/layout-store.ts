@@ -80,7 +80,7 @@ export function lineOriginOf(ctx: StoneContext): number {
 export function layoutParagraph(text: string, resolved: ResolvedLayout, real: FontMeasurer): ParaLayout {
   const { key, linePitch } = resolved;
   const size = key.direction === "lrTb" ? { width: key.lineLength } : { height: key.lineLength };
-  const ctx = typeset(text, key.options, withTabWidth(real), size, key.waouEm);
+  const ctx = typeset(text, key.options, withTabWidth(real), size, key.waouEm, key.figures);
 
   const { runs, lineCount } = ctx;
   const runStarts = new Int32Array(runs.length + 1);

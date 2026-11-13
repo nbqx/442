@@ -1,4 +1,4 @@
-import type { FaceProbe, GlyphHeights } from "./latin";
+import { figureInk, type FaceProbe, type FigureInk, type GlyphHeights } from "./latin";
 import { quoted } from "./families";
 
 const SAMPLE = "Hamburgefonstiv";
@@ -15,6 +15,7 @@ export function canvasFaceProbe(doc: Document): FaceProbe | null {
   canvas.height = HEIGHT;
   const c = canvas.getContext("2d", { willReadFrequently: true });
   if (c === null) return null;
+  c.textAlign = "left";
   const widthIn = (font: string): number => {
     c.font = font;
     return c.measureText(INSTALLED_SAMPLE).width;
@@ -27,6 +28,13 @@ export function canvasFaceProbe(doc: Document): FaceProbe | null {
     heights(families): GlyphHeights {
       c.font = `${HEIGHT_PX}px ${families}`;
       return { cap: c.measureText("H").actualBoundingBoxAscent / HEIGHT_PX, x: c.measureText("x").actualBoundingBoxAscent / HEIGHT_PX };
+    },
+    figures(families): FigureInk {
+      c.font = `${HEIGHT_PX}px ${families}`;
+      return figureInk((figure) => {
+        const m = c.measureText(figure);
+        return { left: -m.actualBoundingBoxLeft / HEIGHT_PX, right: m.actualBoundingBoxRight / HEIGHT_PX };
+      });
     },
     density(families, sizePx) {
       c.clearRect(0, 0, WIDTH, HEIGHT);

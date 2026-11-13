@@ -27,7 +27,7 @@ const faces: FontMeasurer = {
 const TEXT = "東京Tokyoで2024年にAPIを公開した。macOSとWindowsで動く。";
 
 function resolve(direction: Appearance["direction"], family: string, latinSizing: Appearance["latinSizing"]): ResolvedLayout {
-  const pairing: LatinPairing = { family, match: family === "Tall Serif" ? 1.12 : family === "Low Serif" ? 0.97 : 1.05, source: "chosen" };
+  const pairing: LatinPairing = { family, match: family === "Tall Serif" ? 1.12 : family === "Low Serif" ? 0.97 : 1.05, source: "chosen", figures: null };
   const a: Appearance = { ...DEFAULT_APPEARANCE, direction, size: 28, latinSizing, maxColumnEm: 12, maxInlineEm: 12 };
   return resolveLayout(a, { width: 2000, height: 2000 }, 0, pairing);
 }
@@ -57,8 +57,8 @@ describe.each(["Tall Serif", "Low Serif", "Plain Sans"])("horizontal writing in 
     expect(latin.descent).toBeDefined();
     const { descent: _ignored, ...measuredLatin } = latin;
     const measured: StoneOptions = { ...key.options, fonts: { ...fonts, latin: measuredLatin } };
-    const ours = typeset(TEXT, key.options, faces, { width: key.lineLength }, key.waouEm);
-    const stone = typeset(TEXT, measured, faces, { width: key.lineLength }, key.waouEm);
+    const ours = typeset(TEXT, key.options, faces, { width: key.lineLength }, key.waouEm, key.figures);
+    const stone = typeset(TEXT, measured, faces, { width: key.lineLength }, key.waouEm, key.figures);
     expect(ours.lineCount).toBeGreaterThan(1);
     expect(ours.runs.map((r) => [r.position, r.frame, r.line])).toEqual(stone.runs.map((r) => [r.position, r.frame, r.line]));
   });

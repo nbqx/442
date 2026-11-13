@@ -31,7 +31,7 @@ const TEXTS: readonly (readonly [string, string])[] = [
 function wholeText(text: string, doc: DocLayout): StoneContext {
   const { key } = doc.resolved;
   const size = key.direction === "lrTb" ? { width: key.lineLength } : { height: key.lineLength };
-  return typeset(text, key.options, withTabWidth(real), size, key.waouEm);
+  return typeset(text, key.options, withTabWidth(real), size, key.waouEm, key.figures);
 }
 
 /** A rect of a paragraph's own layout, moved to where the whole-text layout has that paragraph. */
