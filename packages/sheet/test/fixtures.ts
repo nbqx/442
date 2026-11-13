@@ -18,9 +18,9 @@ export const COMPOSITIONS: readonly (readonly [string, Partial<Appearance>])[] =
 
 export const real = new FixedMeasurer();
 
-/** 10 px em with a 0.5 em gap, so a line pitch is 15 px. */
+/** 10 px em with a 0.5 em gap, so a line pitch is 15 px. The size wins over the line cap, so the line is what the viewport leaves. */
 export function appearance(direction: Direction, overrides: Partial<Appearance> = {}): Appearance {
-  return { ...DEFAULT_APPEARANCE, direction, size: 10, lineGap: 0.5, ...overrides };
+  return { ...DEFAULT_APPEARANCE, direction, size: 10, lineGap: 0.5, preferLineLength: false, ...overrides };
 }
 
 /** The viewport leaves 12 em per line. */

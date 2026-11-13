@@ -87,6 +87,12 @@ describe.each(DIRECTIONS)("paragraph layout equals whole-text layout, %s", (dire
     expect(Number.isInteger(resolved.linePitch)).toBe(false);
     for (const [, text] of TEXTS) expectSameAsWholeText(text, new LayoutStore(real).place(text, resolved));
   });
+
+  test("at a fractional size, where preferring the line length shrinks the type to fit a narrow window", () => {
+    const resolved = resolveLayout({ ...DEFAULT_APPEARANCE, direction, preferLineLength: true, maxInlineEm: 40, maxColumnEm: 40 }, { width: 520, height: 520 }, 0);
+    expect(resolved.reduced.size && !Number.isInteger(resolved.em)).toBe(true);
+    for (const [, text] of TEXTS) expectSameAsWholeText(text, new LayoutStore(real).place(text, resolved));
+  });
 });
 
 describe.each(DIRECTIONS)("glyph origins, %s", (direction) => {

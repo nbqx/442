@@ -573,6 +573,9 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
         canUndo: idle && nextUndo(state.history) !== null,
         canRedo: idle && nextRedo(state.history) !== null,
         composing: !idle,
+        effectiveSize: state.doc.resolved.em,
+        charsPerLine: state.doc.resolved.chars,
+        reduced: state.doc.resolved.reduced,
       };
     },
 

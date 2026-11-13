@@ -1,5 +1,5 @@
 export type { Direction } from "@non-standardworld/stone-engine.js";
-export { ALIGNS, DEFAULT_APPEARANCE, DIRECTIONS, GAP_STEPS, PUNCTUATIONS, SIZE_STEPS } from "./appearance";
+export { ALIGNS, DEFAULT_APPEARANCE, DIRECTIONS, GAP_STEPS, MIN_EFFECTIVE_SIZE, PUNCTUATIONS, SIZE_STEPS } from "./appearance";
 export { DEFAULT_INK, INK_PROPERTY } from "./style";
 export type { Align, Appearance, FontClass, Punctuation, TypeChoice } from "./appearance";
 export { isSheetKey } from "./keys";

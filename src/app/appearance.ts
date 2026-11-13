@@ -67,6 +67,7 @@ export function sameAppearance(a: Appearance, b: Appearance): boolean {
     a.punctuation === b.punctuation &&
     a.maxInlineEm === b.maxInlineEm &&
     a.maxColumnEm === b.maxColumnEm &&
+    a.preferLineLength === b.preferLineLength &&
     sameType(a.type, b.type)
   );
 }

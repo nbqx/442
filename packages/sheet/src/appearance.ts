@@ -39,7 +39,15 @@ export interface Appearance {
   readonly maxInlineEm: number | null;
   /** Cap on column length in tbRl, in em. null fills the window between the margins. */
   readonly maxColumnEm: number | null;
+  /**
+   * When the capped line does not fit the window: true keeps its characters and sets the type
+   * smaller, down to MIN_EFFECTIVE_SIZE; false keeps the size and puts fewer characters on a line.
+   */
+  readonly preferLineLength: boolean;
 }
+
+/** The smallest size preferLineLength shrinks the type to. Below it the line gets fewer characters. */
+export const MIN_EFFECTIVE_SIZE = 9;
 
 export const SIZE_STEPS: readonly number[] = [12, 13, 14, 15, 16, 18, 20, 22, 24, 28, 32, 40];
 
@@ -61,4 +69,5 @@ export const DEFAULT_APPEARANCE: Appearance = {
   punctuation: "contextual",
   maxInlineEm: 40,
   maxColumnEm: 30,
+  preferLineLength: false,
 };

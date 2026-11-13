@@ -69,6 +69,7 @@ export function parseSettings(raw: unknown): Settings {
       punctuation,
       maxInlineEm: parseMeasure(a["maxInlineEm"], d.maxInlineEm ?? 40),
       maxColumnEm: parseMeasure(a["maxColumnEm"], d.maxColumnEm ?? 30),
+      preferLineLength: typeof a["preferLineLength"] === "boolean" ? a["preferLineLength"] : d.preferLineLength,
     },
   };
 }
