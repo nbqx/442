@@ -84,10 +84,13 @@ export function createAnchorTracker(): AnchorTracker {
   };
 }
 
-/** The notes in reading order of their strings. A note's number is its place here plus one. */
 /** How a note's number is shown beside its string and at the head of its note. */
 export const noteLabel = (number: number): string => `*${number}`;
 
+/** How a note's string is shown in front of the note: in 【】, or not at all once the string is gone. Newlines are dropped. */
+export const noteHead = (string: string): string => (string === "" ? "" : `【${string.replace(/\n/g, "")}】`);
+
+/** The notes in reading order of their strings. A note's number is its place here plus one. */
 export function numbered<N extends NoteEntry>(notes: readonly N[]): readonly N[] {
   return [...notes].sort(noteOrder);
 }

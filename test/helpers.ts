@@ -34,6 +34,7 @@ export function stubSheet(initialText = ""): StubSheet {
     offsetAt: () => range(0, 0).start,
     setHighlights: () => undefined,
     setMarks: () => undefined,
+    setLead: () => undefined,
     rangeRects: () => [],
     scrollBy: () => undefined,
     appearance: () => appearance,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createAnchorTracker, mapSpan, noteAt, numbered, type Note, type TextChange } from "../src/app/anchors";
+import { createAnchorTracker, mapSpan, noteAt, noteHead, numbered, type Note, type TextChange } from "../src/app/anchors";
 
 const span = (start: number, end: number): { start: number; end: number } => ({ start, end });
 const edit = (start: number, removed: number, inserted: number): { start: number; removed: number; inserted: number } => ({ start, removed, inserted });
@@ -156,4 +156,10 @@ describe("noteAt", () => {
     expect(noteAt(nested, 4)?.id).toBe(2);
     expect(noteAt(nested, 8)?.id).toBe(1);
   });
+});
+
+describe("noteHead", () => {
+  it("wraps the string in 【】", () => expect(noteHead("夢の状況")).toBe("【夢の状況】"));
+  it("is empty once the string is gone", () => expect(noteHead("")).toBe(""));
+  it("drops the newlines of a string that spans paragraphs", () => expect(noteHead("前\n後")).toBe("【前後】"));
 });

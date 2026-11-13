@@ -1391,7 +1391,7 @@ try {
     const rectOf = (selector) => evaluate(`(() => { const r = document.querySelector(${js(selector)}).getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height, right: r.right, bottom: r.bottom }; })()`);
     const rangeRects = (start, end) => sheet(`rangeRects({ start: ${start}, end: ${end} })`);
     const noteBoxes = () =>
-      evaluate(`[...document.querySelectorAll("#notes .note")].map((n) => { const r = n.getBoundingClientRect(); return { id: Number(n.dataset.id), left: r.left, right: r.right, top: r.top, bottom: r.bottom, number: n.querySelector(".note-number").textContent.replace("*", ""), star: n.querySelector(".note-number").textContent.startsWith("*"), current: n.dataset.current, glyphs: [...n.querySelectorAll("tspan[data-run]")].map((t) => t.textContent).join(""), size: Number(n.querySelector("tspan[font-size]")?.getAttribute("font-size") ?? 0) }; }).sort((a, b) => Number(a.number) - Number(b.number))`);
+      evaluate(`[...document.querySelectorAll("#notes .note")].map((n) => { const r = n.getBoundingClientRect(); return { id: Number(n.dataset.id), left: r.left, right: r.right, top: r.top, bottom: r.bottom, number: n.querySelector(".note-number").textContent.replace("*", ""), star: n.querySelector(".note-number").textContent.startsWith("*"), current: n.dataset.current, head: [...n.querySelectorAll("tspan[font-weight='600'] tspan[data-run]")].map((t) => t.textContent).join(""), glyphs: [...n.querySelectorAll("tspan[font-weight]:not([font-weight='600']) tspan[data-run]")].map((t) => t.textContent).join(""), headX: [...new Set([...n.querySelectorAll("tspan[font-weight='600'] tspan[data-run]")].map((t) => t.getAttribute("x")))], width: r.width, caret: (() => { const c = n.querySelector(".mms-caret").getBoundingClientRect(); return { x: c.x, y: c.y, w: c.width }; })(), size: Number(n.querySelector("tspan[font-size]")?.getAttribute("font-size") ?? 0) }; }).sort((a, b) => Number(a.number) - Number(b.number))`);
     const marks = () =>
       evaluate(`({ lines: [...document.querySelectorAll("#sheet .mms-mark")].map((m) => { const r = m.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, emphasis: m.dataset.emphasis }; }), labels: [...document.querySelectorAll("#sheet .mms-mark-label")].map((m) => { const r = m.getBoundingClientRect(); return { x: r.x, y: r.y, h: r.height, text: m.textContent, size: parseFloat(getComputedStyle(m).fontSize), emphasis: m.dataset.emphasis }; }) })`);
     const focusInNote = () => evaluate(`(() => { const a = document.activeElement; const n = a?.closest?.("#notes .note"); return n ? Number(n.dataset.id) : null; })()`);
@@ -1469,17 +1469,24 @@ try {
     check(drawn.labels.length === 1 && drawn.labels[0].text === "*1" && drawn.labels[0].size <= 9.01 && drawn.labels[0].x >= catBox.x + catBox.width && drawn.labels[0].y + drawn.labels[0].h <= catBox.y + 0.5 && drawn.labels[0].y > catBox.y - 18, "a small *1 sits above the string's side line, in the same gap", drawn.labels);
     check(side.emphasis === "true", "with the caret in the note, its string in the text is emphasised", side);
 
+    const [emptyNote] = await noteBoxes();
+    check(emptyNote.head === "【猫】" && emptyNote.glyphs === "" && emptyNote.headX.length === 1, "an empty note shows only its head, the annotated string in 【】 at weight 600, in its first column", emptyNote);
+    check(emptyNote.caret.y - emptyNote.top > 2 * 14.4 && Math.abs(emptyNote.caret.x - emptyNote.left) < 1, "the caret in an empty note sits after the head, down the same column", emptyNote);
     await typeText("ネコ科");
+    await frames();
+    const [threeTyped] = await noteBoxes();
+    check(threeTyped.glyphs === "ネコ科" && threeTyped.head === "【猫】" && Math.abs(threeTyped.caret.y - emptyNote.caret.y - 3 * 14.4) < 0.6, "typed characters go after the head: the caret moves three em from where it stood in the empty note", [emptyNote.caret, threeTyped.caret]);
     await send("Input.imeSetComposition", { text: "どうぶつ", selectionStart: 4, selectionEnd: 4 });
     await frames();
-    const composing = await evaluate(`({ underlines: document.querySelectorAll("#notes .mms-composition").length, note: window.__memoNotes().notes[0].note })`);
-    check(composing.underlines === 1 && composing.note === "ネコ科どうぶつ", "a composition in the note is underlined there and the note follows it as it is typed", composing);
+    const composing = await evaluate(`({ underlines: [...document.querySelectorAll("#notes .mms-composition")].map((u) => { const r = u.getBoundingClientRect(); return { y: r.y, h: r.height }; }), note: window.__memoNotes().notes[0].note })`);
+    check(composing.underlines.length === 1 && composing.note === "ネコ科どうぶつ", "a composition in the note is underlined there and the note follows it as it is typed", composing);
+    check(Math.abs(composing.underlines[0].y - threeTyped.caret.y) < 1.5 && Math.abs(composing.underlines[0].h - 4 * 14.4) < 2, "in a note with a head the composition is underlined from the caret, under the composing characters only", [composing.underlines, threeTyped.caret]);
     await typeText("の動物。");
     await sleep(50);
     await frames();
     const typed = await inspect();
     const [box1] = await noteBoxes();
-    check(typed.notes[0].note === "ネコ科の動物。" && box1.glyphs === "ネコ科の動物。" && (await sheet("text()")) === TEXT, "typing and the committed composition are in the note, and the text is untouched", typed.notes[0]);
+    check(typed.notes[0].note === "ネコ科の動物。" && box1.glyphs === "ネコ科の動物。" && box1.head === "【猫】" && (await sheet("text()")) === TEXT, "typing and the committed composition are in the note, after its head, and the text is untouched", [typed.notes[0], box1]);
     check(Math.abs(box1.size - 18 * 0.8) < 0.01 && box1.number === "1" && box1.star, "the note is set at 80 % of the text size and headed by its number after an asterisk", box1);
     check(Math.abs(box1.right - 14.4 / 2 - (catBox.x + catBox.width / 2)) < 0.6 && box1.top >= HEIGHT * 0.7 - 0.5, "the note's first column is centred under the column of its string, in the lower tier", [box1, catBox]);
     check((await evaluate("document.title")).startsWith("● "), "editing a note marks the document unsaved", await evaluate("document.title"));
@@ -1509,6 +1516,17 @@ try {
     check(three.every((b, i) => i === 0 || b.right <= three[i - 1].left - 14.4), "no two notes overlap", three);
     check(Math.abs(three[2].right - 7.2 - (studentBox.x + studentBox.width / 2)) < 0.6, "a note with room starts under its own string's column", [three[2], studentBox]);
     check((await marks()).labels.map((l) => l.text).join() === "*1,*2,*3", "the numbers in the text match the notes", (await marks()).labels);
+    check(js(three.map((b) => b.head)) === js(["【猫】", "【無い】", "【書生】"]) && js(three.map((b) => b.glyphs)) === js(["ネコ科の動物。", "この時点では。", "学生のこと。他家に住み込んで勉強する若者。"]), "each note is headed by its string in 【】, and the head is not part of the note", three.map((b) => [b.head, b.glyphs]));
+    const perColumn = Math.floor((HEIGHT * 0.3 - 2 * 2 * 14.4) / 14.4);
+    check(perColumn < "【書生】学生のこと。他家に住み込んで勉強する若者。".length && three[2].width > 14.4 * 1.9 && three[2].number === "3", "a note longer than a column wraps with its head into further columns, and its number stays", [three[2], perColumn]);
+    check((await fileText()).endsWith("\n\n[^1]: 猫：ネコ科の動物。\n[^2]: 無い：この時点では。\n[^3]: 書生：学生のこと。他家に住み込んで勉強する若者。"), "the heads change nothing in the file: each note line is still string：note", (await fileText()).slice(-80));
+    await select(none + 1);
+    await typeText("く");
+    await frames(3);
+    check((await noteBoxes())[1].head === "【無くい】" && (await inspect()).notes[1].note === "この時点では。", "a head follows its string as the string is edited in the text", (await noteBoxes())[1]);
+    await press("z", "meta");
+    await frames(3);
+    check((await noteBoxes())[1].head === "【無い】" && (await sheet("text()")) === TEXT, "and follows the undo back", (await noteBoxes())[1].head);
     await select(none + 1);
     await frames(3);
     const held = await noteBoxes();
@@ -1563,6 +1581,8 @@ try {
     const emptied = await inspect();
     check((await sheet("text()")) === "" && emptied.notes.length === 3 && emptied.notes.every((n) => n.start === 0 && n.end === 0), "deleting the whole text leaves every note attached, with an empty string", emptied.notes);
     check((await marks()).lines.length === 0 && (await marks()).labels.length === 3 && (await fileText()) === "[^1][^2][^3]\n\n[^1]: ：ネコ科の動物。\n[^2]: ：この時点では。\n[^3]: ：学生のこと。他家に住み込んで勉強する若者。", "the emptied strings keep their numbers in the text and their notes in the file", await fileText());
+    await frames(3);
+    check((await noteBoxes()).every((b) => b.head === "" && b.glyphs !== ""), "a note whose string is gone shows no head", (await noteBoxes()).map((b) => [b.head, b.glyphs]));
     await press("z", "meta");
     const restored = await inspect();
     check(js(restored.notes.map((n) => [n.start, n.end])) === js(shifted.notes.map((n) => [n.start, n.end])) && (await sheet("text()")) === shiftedText, "undoing the deletion restores the text and puts every anchor back on its string", restored.notes);
@@ -1583,6 +1603,23 @@ try {
     await shotWithCaretShown("nankuri-editing-note");
     check((await inspect()).notes[1].note.includes("まだ"), "typing lands in the clicked note", (await inspect()).notes[1].note);
     await press("z", "meta");
+    const third = (await noteBoxes())[2];
+    await click(third.right - 7.2, third.top + 2 * 14.4 + 7.2);
+    await frames();
+    await typeText("※");
+    await frames();
+    const onHead = await inspect();
+    check(onHead.editing === onHead.notes[2].id && onHead.notes[2].note === "※学生のこと。他家に住み込んで勉強する若者。" && (await noteBoxes())[2].head === "【書生】", "a click on a note's head puts the caret at the note's start, after the head", onHead.notes[2]);
+    await press("Backspace");
+    await press("Backspace");
+    await frames();
+    check((await inspect()).notes[2].note === "学生のこと。他家に住み込んで勉強する若者。" && (await noteBoxes())[2].head === "【書生】", "Backspace at the note's start deletes nothing of the head", (await inspect()).notes[2].note);
+    await press("a", "meta");
+    await frames();
+    const allRects = await evaluate(`[...document.querySelectorAll("#notes .mms-selection")].map((s) => { const r = s.getBoundingClientRect(); return { x: r.x, y: r.y }; }).sort((a, b) => b.x - a.x)`);
+    const [firstColumn, ...laterColumns] = allRects;
+    check(laterColumns.length >= 1 && laterColumns.every((r) => firstColumn.y > r.y + 2 * 14.4) && (await noteBoxes())[2].head === "【書生】", "select all in a note selects the note and not its head: the first column's selection starts below the head", allRects);
+    await press("ArrowDown");
 
     const target = (await noteBoxes())[1];
     await rightClick((target.left + target.right) / 2, HEIGHT * 0.7 + 60);
@@ -1598,6 +1635,9 @@ try {
     const left = await inspect();
     const leftMarks = await marks();
     check(js(left.notes.map((n) => n.note)) === js(["ネコ科の動物。", "学生のこと。他家に住み込んで勉強する若者。"]) && leftMarks.labels.map((l) => l.text).join() === "*1,*2" && (await noteBoxes()).map((b) => b.number).join() === "1,2", "deleting the second note removes its marks and renumbers the third as 2, in the text and in the lower tier", [left.notes, leftMarks.labels]);
+    const two = await noteBoxes();
+    check(js(two.map((b) => b.head)) === js(["【猫】", "【書生】"]) && two[1].width > 14.4 * 1.9, "two notes with heads, the second wrapping", two);
+    await shot("nankuri-note-heads");
     check((await textLayout()) === beforeDelete, "deleting a note moves no glyph of the text", null);
     check(await focusInText(), "after deleting the note that had the caret, the caret is in the text", await evaluate("document.activeElement?.className"));
 

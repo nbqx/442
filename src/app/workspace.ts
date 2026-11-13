@@ -1,5 +1,5 @@
 import { range, type SheetHandle, type SideMark } from "@memo/sheet";
-import { createAnchorTracker, noteAt, noteLabel, numbered, type Note } from "./anchors";
+import { createAnchorTracker, noteAt, noteHead, noteLabel, numbered, type Note } from "./anchors";
 import { fileOffsetIn, parseAnnotated, textOffsetIn, writeAnnotated, type NoteEntry } from "./annotated";
 import { noteAppearance, sheetAppearance, type Appearance, type SheetAppearance } from "./appearance";
 import type { ActiveEditor, NoteCommands } from "./command-types";
@@ -92,7 +92,14 @@ export function createWorkspace(deps: WorkspaceDeps): Workspace {
     const lastColumn = body.rangeRects(range(END_OF_TEXT, END_OF_TEXT))[0];
     const { margin, effectiveSize } = body.info();
     const look = noteStyle();
-    const shown: TierNote[] = numbered(notes).map((note, i) => ({ id: note.id, number: i + 1, text: note.note, column: columnOf(note) }));
+    const text = body.text();
+    const shown: TierNote[] = numbered(notes).map((note, i) => ({
+      id: note.id,
+      number: i + 1,
+      text: note.note,
+      head: noteHead(text.slice(note.range.start, note.range.end)),
+      column: columnOf(note),
+    }));
     tier.show({
       notes: shown,
       appearance: look,
