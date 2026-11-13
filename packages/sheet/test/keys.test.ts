@@ -87,7 +87,7 @@ describe("undo, redo and select all", () => {
 });
 
 describe("keys the editor leaves to the sink", () => {
-  test.each(["a", "あ", "Enter", "Backspace", "Delete", "Tab"])("%s", (name) => {
+  test.each(["a", "あ", "Enter", "Backspace", "Delete"])("%s", (name) => {
     expect(actionForKey(key(name), MAC_LR)).toEqual({ kind: "native" });
   });
 
@@ -107,6 +107,25 @@ describe("keys the editor leaves to the sink", () => {
   test("a key the IME reports as 229 is not handled, which covers the Enter that commits in WebKit", () => {
     expect(actionForKey({ ...key("Enter"), keyCode: 229 }, MAC_LR)).toEqual({ kind: "native" });
     expect(actionForKey({ ...key("ArrowDown"), keyCode: 229 }, MAC_LR)).toEqual({ kind: "native" });
+  });
+});
+
+describe("Tab", () => {
+  test.each([MAC_LR, MAC_TB, OTHER_LR, selecting(MAC_LR)])("inserts a tab and Shift+Tab is kept from the browser, %o", (context) => {
+    expect(actionForKey(key("Tab"), context)).toEqual({ kind: "insert", text: "\t" });
+    expect(actionForKey(key("Tab", "shiftKey"), context)).toEqual({ kind: "inert" });
+  });
+
+  test("belongs to the IME during a composition", () => {
+    expect(actionForKey({ ...key("Tab"), isComposing: true }, MAC_LR)).toEqual({ kind: "native" });
+    expect(actionForKey({ ...key("Tab"), keyCode: 229 }, OTHER_LR)).toEqual({ kind: "native" });
+  });
+
+  test("with Ctrl, Alt or Meta stays the browser's", () => {
+    for (const modifier of ["ctrlKey", "altKey", "metaKey"] as const) {
+      expect(actionForKey(key("Tab", modifier), MAC_LR)).toEqual({ kind: "native" });
+      expect(actionForKey(key("Tab", modifier), OTHER_LR)).toEqual({ kind: "native" });
+    }
   });
 });
 

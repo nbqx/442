@@ -1018,6 +1018,54 @@ try {
   }
 
   {
+    await sheet("setText('あい')");
+    await sheet("focus()");
+    await select(1);
+    await press("Tab");
+    await frames(2);
+    check((await sheet("text()")) === "あ\tい" && (await sheet("selection()")).head === 2, "Tab inserts one tab character at the caret and puts the caret after it", [await sheet("text()"), await sheet("selection()")]);
+    check(await focusOnSink(), "focus stays in the sheet after Tab");
+    const x = await evaluate(`[...document.querySelectorAll(".mms-para tspan[data-run]")].map((t) => Number(t.getAttribute("x")))`);
+    const em = (await sheet("info().effectiveSize"));
+    check(Math.abs(x[2] - (x[0] + em) - 2 * em) < 0.01, "the glyph after the tab starts 2 em after the end of the glyph before it", { x, em });
+    const caretGap = await (async () => {
+      await select(1);
+      const a = await sheet("caretRect()");
+      await select(2);
+      const b = await sheet("caretRect()");
+      return b.x - a.x;
+    })();
+    check(Math.abs(caretGap - 2 * em) < 0.01, "the caret before and after the tab is 2 em apart", caretGap);
+    await select(2);
+    await press("z", "meta");
+    check((await sheet("text()")) === "あい", "one undo removes the tab", await sheet("text()"));
+    await select(1);
+    await press("Tab");
+    await typeText("う");
+    check((await sheet("text()")) === "あ\tうい" && (await focusOnSink()), "typing continues after the tab", await sheet("text()"));
+    await select(0, 2);
+    await press("Tab");
+    check((await sheet("text()")) === "\tうい", "Tab replaces a selection", await sheet("text()"));
+    await press("Tab", "shift");
+    check((await sheet("text()")) === "\tうい" && (await focusOnSink()), "Shift+Tab changes nothing and keeps focus in the sheet", await sheet("text()"));
+    const tabbed = "\tあ\t\tい\t\n\t\n" + "あ".repeat(39) + "\t\tう";
+    await sheet(`setText(${js(tabbed)})`);
+    check((await sheet("text()")) === tabbed, "text with tabs, as a file brings it, comes back from the sheet unchanged");
+
+    await openPanel();
+    const face = await rowCenter('.setting[data-id="type"] .drop-face', "");
+    await click(face.x, face.y);
+    await waitFor(`document.activeElement === document.querySelector('.setting[data-id="type"] .drop-filter')`, "the typeface list focuses its filter before Tab is pressed");
+    await press("Tab");
+    const after = await evaluate("[document.activeElement?.className ?? null, document.activeElement === document.querySelector('.setting[data-id=\"type\"] .drop-filter')]");
+    console.log(`note  Tab in the settings panel moved focus to an element of class ${js(after[0])}`);
+    check(!after[1] && (await sheet("text()")) === tabbed, "Tab in the settings panel keeps the browser's meaning: focus leaves the filter and nothing is typed into the sheet", after);
+    await press("Escape");
+    await press("Escape");
+    await waitFor(allClosed, "Esc closes the panel after Tab");
+  }
+
+  {
     await sheet("setText('前後')");
     await select(1);
     const sizeBefore = (await appearance()).size;

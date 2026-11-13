@@ -4,6 +4,7 @@ import { DEFAULT_APPEARANCE } from "../src/appearance";
 import { LayoutStore, lineOriginOf, type DocLayout } from "../src/layout-store";
 import { OWN_LATIN } from "../src/latin";
 import { resolveLayout } from "../src/resolve-layout";
+import { withTabWidth } from "../src/tab";
 import { COMPOSITIONS, DIRECTIONS, LATIN_SCALES, place, real } from "./fixtures";
 
 const LONG =
@@ -21,13 +22,14 @@ const TEXTS: readonly (readonly [string, string])[] = [
   ["paragraphs whose first lines differ in script", "Latin only\n😀で始まる\n漢字\n12\n1\n"],
   ["a paragraph of kinsoku pressure", "「これは、」「テスト」。。。、、、「「（（".repeat(4)],
   ["a line separator inside a paragraph", "あい\u2028うえ\u2028\nお"],
+  ["tabs inside, at the start, in a row and at a wrap", "あ\tい\t\tabc\tdef\n\t字下げ\n" + "あいうえおかきくけ\t\tこ" + "\t".repeat(9) + "さ"],
   ["trailing spaces at a wrap", "あいうえおかきくけこ   さしすせそ   \nabc def ghi jkl mno pqr stu"],
 ];
 
 function wholeText(text: string, doc: DocLayout): StoneContext {
   const { key } = doc.resolved;
   const size = key.direction === "lrTb" ? { width: key.lineLength } : { height: key.lineLength };
-  return layoutText(text, key.options, real, size);
+  return layoutText(text, key.options, withTabWidth(real), size);
 }
 
 /** A rect of a paragraph's own layout, moved to where the whole-text layout has that paragraph. */

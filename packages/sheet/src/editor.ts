@@ -300,6 +300,15 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
     commit(now);
   }
 
+  /** Writes text over the selection and lets sync() find it, as it finds what the keyboard typed. */
+  function type(text: string): void {
+    sync();
+    const { start, end } = state.snapshot.selection;
+    sink.write(start, end, text);
+    sink.select(caretAt(start + text.length));
+    sync();
+  }
+
   function travel(direction: "undo" | "redo"): boolean {
     if (state.ime.phase !== "idle") return false;
     sync();
@@ -355,6 +364,11 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
         return;
       case "selectAll":
         setSelection(0, state.snapshot.text.length, "downstream", null);
+        return;
+      case "insert":
+        type(action.text);
+        return;
+      case "inert":
         return;
       default: {
         const _exhaustive: never = action;

@@ -349,3 +349,42 @@ describe.each(DIRECTIONS)("Latin set at a scale other than 1, %s", (direction) =
     });
   });
 });
+
+describe.each(DIRECTIONS)("a tab, %s", (direction) => {
+  test.each([["at scale 1", {}, undefined] as const, ...LATIN_SCALES])("is a blank two em long, %s", (_name, overrides, latin) => {
+    const doc = placeWith("あ\tい", direction, { align: "start", ...overrides }, latin);
+    expect(caretRect(doc, offset(1), "downstream").inline).toBe(10);
+    expect(caretRect(doc, offset(2), "downstream").inline).toBe(30);
+    expect(caretRect(doc, offset(3), "upstream").inline).toBe(40);
+  });
+
+  test("its selection rect covers exactly its two em", () => {
+    const doc = placeWith("あ\tい", direction, { align: "start" });
+    expect(selectionRects(doc, range(1, 2), EVERYWHERE)).toEqual([{ inline: 10, block: 0, inlineSize: 20, blockSize: 10 }]);
+  });
+
+  test("a point in its first half hits the offset before it, in its second half the offset after", () => {
+    const doc = placeWith("あ\tい", direction, { align: "start" });
+    expect(hitTest(doc, { inline: 14, block: 3 }).offset).toBe(1);
+    expect(hitTest(doc, { inline: 26, block: 3 }).offset).toBe(2);
+  });
+
+  test("at the end of a justified line it collapses to nothing, as a trailing space does, and the line ends flush", () => {
+    for (const blank of [" ", "\t"]) {
+      const runs = placeWith(`${"あ".repeat(10)}${blank}いう`, direction).paragraphs[0]?.layout.ctx.runs ?? [];
+      const trailing = runs[10];
+      const last = runs[9];
+      const size = (frame: { width: number; height: number }): number => (direction === "lrTb" ? frame.width : frame.height);
+      const end = (frame: { x: number; y: number; width: number; height: number }): number => (direction === "lrTb" ? frame.x + frame.width : frame.y + frame.height);
+      expect(trailing?.line).toBe(0);
+      expect(size(trailing?.frame ?? { width: 1, height: 1 })).toBe(0);
+      expect(end(last?.frame ?? { x: 0, y: 0, width: 0, height: 0 })).toBeCloseTo(120, 6);
+    }
+  });
+
+  test("one that does not fit at a line end starts the next line and keeps its two em", () => {
+    const runs = placeWith(`${"あ".repeat(11)}\tいう`, direction).paragraphs[0]?.layout.ctx.runs ?? [];
+    expect(runs[11]?.line).toBe(1);
+    expect(caretRect(placeWith(`${"あ".repeat(11)}\tいう`, direction), offset(12), "downstream").inline).toBe(20);
+  });
+});
