@@ -64,10 +64,27 @@ export function attachPointer(host: PointerHost, signal: AbortSignal): void {
     { signal },
   );
 
+  // WebKit takes the selection out of the sink at a press that asks for a context menu, before it
+  // sends `contextmenu` and before any `selectionchange`. The selection the press found is put back
+  // as the menu event starts down the tree, so the host page's menu is about that selection.
+  let kept: EditorSelection | null = null;
+  const release = (): void => void (kept = null);
+  target.ownerDocument.defaultView?.addEventListener(
+    "contextmenu",
+    () => {
+      if (kept !== null) host.select(kept.anchor, kept.head, kept.affinity);
+      release();
+    },
+    { capture: true, signal },
+  );
+
   target.addEventListener(
     "pointerdown",
     (event) => {
-      if (!startsSelection(event, platform)) return;
+      if (!startsSelection(event, platform)) {
+        kept = host.selection();
+        return;
+      }
       host.focus();
       const hit = host.hit(event.clientX, event.clientY);
       const count = countPress(event);
@@ -100,6 +117,7 @@ export function attachPointer(host: PointerHost, signal: AbortSignal): void {
 
   const end = (event: PointerEvent): void => {
     if (drag !== null && event.pointerId === drag.pointerId) drag = null;
+    release();
   };
   target.addEventListener("pointerup", end, { signal });
   target.addEventListener("pointercancel", end, { signal });

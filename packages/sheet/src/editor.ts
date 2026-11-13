@@ -130,6 +130,7 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
   const editListeners = new Set<(edit: SheetEdit) => void>();
   const paintListeners = new Set<() => void>();
   const fit: Fit = options.fit ?? "window";
+  if (fit === "content") painter.scroller.parentElement?.setAttribute("data-fit", "content");
   const oneParagraph = options.paragraphs === "one";
   /** Text is normalised wherever it enters, so offsets never drift from the sink's. */
   const entering = (text: string): string => {
@@ -211,7 +212,11 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
     // The IME anchors its candidate window to the sink, so it stays put until the composition is over.
     if (state.ime.phase === "idle") {
       const { key, em, linePitch } = state.doc.resolved;
-      sink.moveTo(sinkPlace(caret, key.direction, linePitch, em, visible), em);
+      // A sheet sized to its content is too small to hold the sink clear of the composing string, and
+      // it cannot be scrolled, so there the sink may go anywhere the browser window shows.
+      const view = container.ownerDocument.defaultView;
+      const room = fit === "content" && view !== null ? { x: -origin.x, y: -origin.y, width: view.innerWidth, height: view.innerHeight } : visible;
+      sink.moveTo(sinkPlace(caret, key.direction, linePitch, em, room), em);
     }
     if (quiet) return;
     quiet = true;

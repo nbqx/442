@@ -85,6 +85,9 @@ export function createAnchorTracker(): AnchorTracker {
 }
 
 /** The notes in reading order of their strings. A note's number is its place here plus one. */
+/** How a note's number is shown beside its string and at the head of its note. */
+export const noteLabel = (number: number): string => `*${number}`;
+
 export function numbered<N extends NoteEntry>(notes: readonly N[]): readonly N[] {
   return [...notes].sort(noteOrder);
 }

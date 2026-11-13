@@ -68,17 +68,18 @@ describe("a side mark", () => {
     expect(horizontal.lines[0]?.block).toBe(15 + 10 + MARK_OFFSET);
   });
 
-  test("puts its label just after the end of the range, on the line of the range's last character", () => {
+  test("puts its label just before the start of the range, on the line of the range's first character", () => {
     const doc = place(TEXT, "tbRl", { align: "start" });
     const size = labelSize(doc);
     expect(size).toBeLessThanOrEqual(5);
-    const inside = markGeometry(doc, { range: range(12, 14), label: "1" }).label;
-    expect(inside).toMatchObject({ inlineSize: size, blockSize: size });
-    expect(inside?.inline).toBeGreaterThanOrEqual(20);
-    expect(inside?.inline).toBeLessThan(22);
-    const atWrap = markGeometry(doc, { range: range(8, 12), label: "1" }).label;
-    expect(atWrap?.inline).toBeGreaterThanOrEqual(120);
-    expect(atWrap?.block).toBeLessThan(0);
+    const atColumnTop = markGeometry(doc, { range: range(12, 14), label: "1" }).label;
+    expect(atColumnTop).toMatchObject({ inlineSize: size, blockSize: size });
+    expect(atColumnTop?.inline).toBeLessThan(0);
+    expect(atColumnTop?.inline).toBeGreaterThanOrEqual(-size - 1);
+    const inside = markGeometry(doc, { range: range(8, 12), label: "1" }).label;
+    expect(inside?.inline).toBeLessThan(80 - size);
+    expect(inside?.inline).toBeGreaterThanOrEqual(80 - size - 1);
+    expect(inside?.block).toBe(markGeometry(doc, { range: range(8, 9), label: "1" }).label?.block);
   });
 
   test("has a label and no line when its range is empty", () => {

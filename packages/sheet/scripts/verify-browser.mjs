@@ -867,7 +867,7 @@ try {
     const wrapped = marked.lines.slice(1);
     check(wrapped.length === 2 && near(wrapped[0].h + wrapped[1].h, 5 * EM, 4) && near(wrapped[0].x - wrapped[1].x, PITCH), "a range that wraps has one side line per column, a column pitch apart", wrapped);
     const label = marked.labels[0];
-    check(marked.labels.map((l) => l.text).join() === "1,2,3" && label.size <= EM / 2 + 0.01 && label.x >= cat.x + cat.width && label.x + label.w <= cat.x + PITCH && label.y >= cat.y + cat.height && label.y < cat.y + cat.height + EM, "the label is a numeral no larger than half an em, in the same gap, just after the end of its range", [label, cat]);
+    check(marked.labels.map((l) => l.text).join() === "1,2,3" && label.size <= EM / 2 + 0.01 && label.x >= cat.x + cat.width && label.x + label.w <= cat.x + PITCH && label.y + label.h <= cat.y + 0.5 && label.y > cat.y - EM, "the label is a numeral no larger than half an em, in the same gap, just before the start of its range", [label, cat]);
     check(label.color !== "rgb(128, 128, 128)" && marked.highlights === 0, "an ordinary mark is paler than the ink and tints nothing", label.color);
     const [gone] = await evaluate(`sheet.rangeRects(sheetApi.range(40, 40))`);
     const goneLabel = marked.labels[2];

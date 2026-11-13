@@ -1,5 +1,5 @@
 import { range, type SheetHandle, type SideMark } from "@memo/sheet";
-import { createAnchorTracker, noteAt, numbered, type Note } from "./anchors";
+import { createAnchorTracker, noteAt, noteLabel, numbered, type Note } from "./anchors";
 import { fileOffsetIn, parseAnnotated, textOffsetIn, writeAnnotated, type NoteEntry } from "./annotated";
 import { noteAppearance, sheetAppearance, type Appearance, type SheetAppearance } from "./appearance";
 import type { ActiveEditor, NoteCommands } from "./command-types";
@@ -107,7 +107,7 @@ export function createWorkspace(deps: WorkspaceDeps): Workspace {
     const marks: SideMark[] =
       notes === null
         ? []
-        : numbered(notes).map((note, i) => ({ range: range(note.range.start, note.range.end), label: String(i + 1), emphasis: note.id === editing }));
+        : numbered(notes).map((note, i) => ({ range: range(note.range.start, note.range.end), label: noteLabel(i + 1), emphasis: note.id === editing }));
     body.setMarks(marks);
   }
 

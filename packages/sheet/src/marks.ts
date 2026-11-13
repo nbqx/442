@@ -3,7 +3,7 @@ import type { DocLayout } from "./layout-store";
 import type { TextRange } from "./text";
 
 /**
- * A line drawn beside a range and a short label after its end, both in the gap between lines:
+ * A line drawn beside a range and a short label before its start, both in the gap between lines:
  * under the line in lrTb, to the right of the column in tbRl. Neither is part of the text, so
  * setting or removing a mark never moves a glyph. An empty range has a label and no line.
  */
@@ -52,15 +52,19 @@ export function markGeometry(doc: DocLayout, mark: SideMark, visible: BlockRange
           block: besideLine(doc, box.block, thickness, MARK_OFFSET),
           blockSize: thickness,
         }));
-  const end = caretRect(doc, range.end, range.start === range.end ? "downstream" : "upstream");
-  if (end.block < visible.from - doc.resolved.linePitch || end.block > visible.to) return { lines, label: null };
+  // The label sits before the line's first end: above the side line in tbRl, to its left in lrTb. An
+  // empty range has no line, and its label follows the point.
+  const empty = range.start === range.end;
+  const at = caretRect(doc, empty ? range.end : range.start, "downstream");
+  if (at.block < visible.from - doc.resolved.linePitch || at.block > visible.to) return { lines, label: null };
   const size = labelSize(doc);
+  const lead = LABEL_LEAD_EM * doc.resolved.em;
   return {
     lines,
     label: {
-      inline: end.inline + LABEL_LEAD_EM * doc.resolved.em,
+      inline: empty ? at.inline + lead : at.inline - size - lead,
       inlineSize: size,
-      block: besideLine(doc, end.block, size, LABEL_OFFSET),
+      block: besideLine(doc, at.block, size, LABEL_OFFSET),
       blockSize: size,
     },
   };

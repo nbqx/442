@@ -34,6 +34,7 @@ const CSS = `
 .${CLASS.scroller}::-webkit-scrollbar{display:none}
 .${CLASS.root}[data-direction="tbRl"] .${CLASS.scroller}{direction:rtl;overflow-x:auto;overflow-y:hidden}
 .${CLASS.surface}{position:relative;direction:ltr;overflow:hidden}
+.${CLASS.root}[data-fit="content"],.${CLASS.root}[data-fit="content"] .${CLASS.scroller},.${CLASS.root}[data-fit="content"] .${CLASS.surface}{overflow:clip}
 .${CLASS.layer}{position:absolute;inset:0;pointer-events:none}
 .${CLASS.text}{user-select:none;-webkit-user-select:none}
 .${CLASS.paragraph}{position:absolute}

@@ -1,4 +1,5 @@
 import { mount, range, type SheetHandle } from "@memo/sheet";
+import { noteLabel } from "./anchors";
 import type { SheetAppearance } from "./appearance";
 import { estimatedWidth, notesInView, placeNotes, type PlacedNote } from "./placement";
 
@@ -146,7 +147,7 @@ export function createNotesTier(el: HTMLElement, events: TierEvents): NotesTier 
       set(entry.el.style, "left", `${at.left - tier.left}px`);
       set(entry.el.style, "width", `${entry.width}px`);
       set(entry.el.dataset, "current", String(note.id === view.current));
-      if (entry.number.textContent !== String(note.number)) entry.number.textContent = String(note.number);
+      if (entry.number.textContent !== noteLabel(note.number)) entry.number.textContent = noteLabel(note.number);
     });
     if (em !== shownEm) el.style.setProperty("--note-em", `${em}px`);
     shownEm = em;
