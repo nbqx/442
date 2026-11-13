@@ -5,7 +5,8 @@ import type { SheetHandle } from "@memo/sheet";
 import type { SettingsStore } from "./settings";
 
 export interface Ui {
-  openMenu(node?: Branch | Prompt): void;
+  /** Opens the settings panel where the menu stood, or next to the caret when no menu is open. */
+  openSettings(): void;
 }
 
 export interface AppContext {
@@ -16,28 +17,38 @@ export interface AppContext {
   readonly ui: Ui;
 }
 
+/** A chord written once for both platforms, with Mod for Command on macOS and Ctrl elsewhere. */
+export type Chord = string;
+
 interface NodeBase {
   readonly id: string;
   readonly label: string;
-  readonly keywords?: readonly string[];
   /** Registered globally by deriveShortcuts. */
-  readonly shortcut?: string;
+  readonly shortcut?: Chord;
   /** Shown as a pale hint only; the key belongs to the core. */
-  readonly hint?: string;
+  readonly hint?: { readonly mac: Chord; readonly other: Chord };
+  /** Reached by its shortcut only, never listed. */
   readonly hidden?: boolean;
-  readonly checked?: (app: AppContext) => boolean;
+  /** Listed when the context menu opens over a selection, which then lists nothing else. */
+  readonly onSelection?: boolean;
+}
+
+/** What a leaf asks before it runs, when running it would throw away unsaved text. */
+export interface Confirmation {
+  readonly proceed: string;
+  readonly cancel: string;
 }
 
 export interface Leaf extends NodeBase {
   readonly kind: "leaf";
   run(app: AppContext): void | Promise<void>;
-  /** Applies a trial and returns the function that undoes it. */
-  readonly preview?: (app: AppContext) => () => void;
+  readonly enabled?: (app: AppContext) => boolean;
+  readonly confirm?: (app: AppContext) => Confirmation | null;
 }
 
 export interface Branch extends NodeBase {
   readonly kind: "branch";
-  readonly children: readonly CommandNode[] | ((app: AppContext) => readonly CommandNode[] | Promise<readonly CommandNode[]>);
+  readonly children: readonly CommandNode[];
 }
 
 export interface PromptStatus {
@@ -59,6 +70,11 @@ export interface Prompt extends NodeBase {
   start(app: AppContext): PromptSession;
 }
 
-export type CommandNode = Leaf | Branch | Prompt;
+export interface Rule {
+  readonly kind: "rule";
+  readonly id: string;
+}
+
+export type CommandNode = Leaf | Branch | Prompt | Rule;
 
 export type { Appearance };

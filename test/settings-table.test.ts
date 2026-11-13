@@ -1,0 +1,51 @@
+import { describe, expect, it } from "vitest";
+import { DEFAULT_APPEARANCE } from "../src/app/appearance";
+import { LINE_PITCH, MEASURE, SETTINGS, SIZE, formatValue, fraction, settled } from "../src/app/settings-table";
+
+describe("the settings table", () => {
+  it("lists the nine settings in the panel's order", () => {
+    expect(SETTINGS.map((s) => s.label)).toEqual(["文字サイズ", "行送り", "行の文字数", "行の文字数を優先", "揃え", "組方向", "書体", "禁則", "約物の詰め"]);
+  });
+
+  it("settles size on a whole pixel, the line pitch on 0.05 and the line length on a whole character", () => {
+    expect(settled(SIZE, 18.4)).toBe(18);
+    expect(settled(SIZE, 18.6)).toBe(19);
+    expect(settled(LINE_PITCH, 1.93)).toBe(1.95);
+    expect(settled(LINE_PITCH, 1.87)).toBe(1.85);
+    expect(settled(MEASURE, 33.5)).toBe(34);
+    expect(settled(SIZE, 500)).toBe(SIZE.range.max);
+  });
+
+  it("shows a value with its unit, with a decimal only while the size is between whole pixels", () => {
+    expect(formatValue(SIZE, 18)).toEqual({ value: "18", unit: "px" });
+    expect(formatValue(SIZE, 18.43)).toEqual({ value: "18.4", unit: "px" });
+    expect(formatValue(LINE_PITCH, 1.9)).toEqual({ value: "1.90", unit: "字" });
+    expect(formatValue(MEASURE, 40)).toEqual({ value: "40", unit: "字" });
+  });
+
+  it("reads a window-wide line as the longest line length and writes the longest back as window-wide", () => {
+    expect(MEASURE.read({ ...DEFAULT_APPEARANCE, maxInlineEm: null })).toBe(MEASURE.range.max);
+    expect(MEASURE.write(DEFAULT_APPEARANCE, MEASURE.range.max).maxInlineEm).toBeNull();
+    expect(MEASURE.write({ ...DEFAULT_APPEARANCE, direction: "tbRl" }, 25)).toMatchObject({ maxInlineEm: 40, maxColumnEm: 25 });
+    expect(formatValue(MEASURE, MEASURE.range.max).value).toBe("窓幅");
+  });
+
+  it("names the punctuation options in the order the user chose", () => {
+    const punctuation = SETTINGS.find((s) => s.id === "punctuation");
+    if (punctuation?.kind !== "pick" || punctuation.options === "fonts") throw new Error("pick expected");
+    expect(punctuation.options.map((o) => o.label)).toEqual(["連続するときのみ", "なし", "すべて"]);
+  });
+
+  it("places a value on its bar between 0 and 1", () => {
+    expect(fraction(SIZE, SIZE.range.min)).toBe(0);
+    expect(fraction(SIZE, SIZE.range.max)).toBe(1);
+    expect(fraction(SIZE, 1000)).toBe(1);
+  });
+
+  it("offers every option list from the core and marks exactly one as current", () => {
+    for (const setting of SETTINGS) {
+      if (setting.kind !== "pick" || setting.options === "fonts") continue;
+      expect(setting.options.filter((o) => o.isCurrent(DEFAULT_APPEARANCE))).toHaveLength(1);
+    }
+  });
+});

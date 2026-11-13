@@ -24,7 +24,7 @@ describe("the layout hash", () => {
     ["kinsoku", plainLrTb, { ...plainLrTb, kinsoku: false }],
     ["punctuation", plainLrTb, { ...plainLrTb, punctuation: "full" }],
     ["no line cap", plainLrTb, { ...plainLrTb, maxInlineEm: null }],
-    ["line gap", plainLrTb, { ...plainLrTb, lineGap: 1 }],
+    ["line pitch", plainLrTb, { ...plainLrTb, linePitch: 2 }],
     ["preferring the line length", plainLrTb, { ...plainLrTb, preferLineLength: true }],
   ])("changes with %s", (_field, before, after) => {
     expect(hash(after)).not.toBe(hash(before));
@@ -69,7 +69,7 @@ describe("the line", () => {
   });
 
   test("the line pitch is the em plus the gap", () => {
-    expect(resolveLayout({ ...plainLrTb, size: 20, lineGap: 0.5 }, WIDE, 0).linePitch).toBe(30);
+    expect(resolveLayout({ ...plainLrTb, size: 20, linePitch: 1.5 }, WIDE, 0).linePitch).toBe(30);
   });
 });
 

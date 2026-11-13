@@ -98,7 +98,7 @@ export function resolveLayout(
   const availableEm = (extent - 2 * margin) / em;
   // Whole characters, so full lines end flush. The epsilon keeps an exact fit from flooring one short.
   const chars = Math.max(1, Math.floor(Math.min(availableEm, capEm ?? Infinity) + 1e-9));
-  const lineHeightScale = 1 + a.lineGap;
+  const lineHeightScale = a.linePitch;
   const lineLength = chars * em;
   const key: LayoutKey = {
     direction: a.direction,

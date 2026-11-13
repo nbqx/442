@@ -512,7 +512,7 @@ try {
       ["vertical writing", { direction: "tbRl" }],
       ["centred lines", { direction: "tbRl", align: "center" }],
       ["full-width punctuation and no kinsoku", { punctuation: "full", kinsoku: false }],
-      ["another size, gap and uncapped line", { size: 24, lineGap: 0.5, maxInlineEm: null }],
+      ["another size, gap and uncapped line", { size: 24, linePitch: 1.5, maxInlineEm: null }],
       ["the defaults again", {}],
     ];
     for (const [name, overrides] of steps) {

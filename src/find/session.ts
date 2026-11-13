@@ -72,8 +72,7 @@ function createSession(app: AppContext, mode: Mode): PromptSession {
 export const findPrompt: Prompt = {
   kind: "prompt",
   id: "find",
-  label: "検索",
-  keywords: ["find", "search", "kensaku"],
+  label: "検索…",
   shortcut: "Mod+F",
   fields: [{ name: "needle", placeholder: "検索する文字 (Enter 次へ / Shift+Enter 前へ)" }],
   start: (app) => createSession(app, "find"),
@@ -82,8 +81,7 @@ export const findPrompt: Prompt = {
 export const replacePrompt: Prompt = {
   kind: "prompt",
   id: "replace",
-  label: "置換",
-  keywords: ["replace", "chikan"],
+  label: "置換…",
   shortcut: "Mod+Alt+F",
   fields: [
     { name: "needle", placeholder: "検索する文字" },

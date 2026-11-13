@@ -233,6 +233,16 @@ Recorded when the app was moved onto the real core.
 - The core exports `isSheetKey(stroke, platform)`. The app registers a chord only when the sheet does not act on it, so off macOS 新規 has no shortcut, because Ctrl+N is the sheet's next-line key.
 - The app cancels the mousedown of a right click or Ctrl+click on the sheet, so focus never leaves the textarea for the menu's press. Without this, a right click during a composition committed it and left focus on the body.
 
+Recorded when the command and settings surface replaced the drill-down menu.
+
+- `Appearance` is `{ direction, type, size, linePitch, align, kinsoku, punctuation, maxInlineEm, maxColumnEm, preferLineLength }`. `linePitch` is 行送り in em and is stone's `lineHeightScale` as is. `preferLineLength` (off by default) lets a capped line keep its characters in a narrow window by setting the type smaller, down to 9 px. `info()` reports the effective size, the characters per line and which of the two was reduced.
+- The ink is one custom property, `--memo-ink`, read by the core with `DEFAULT_INK` as the only literal. The app derives `--tone` and `--edge` from it. A test fails on any other colour literal.
+- A change of appearance lays out only the paragraphs in the window and the caret's. The others keep their earlier layout as a stand-in for their line count until a background pass in 8 ms slices, started once the key has held for 120 ms, replaces them. The window stays on the paragraph it showed.
+- One settings table (`src/app/settings-table.ts`) drives the panel, the keyboard and validation. The panel is also the keyboard view, so there is no separate list.
+- The context menu's rows are a function of the editor state (`contextMenu`). A right click never moves the selection: the handle has no point-to-offset call, and adding one to the core for this alone was not worth widening its contract.
+- The ファイル menu opens beside the root on hover. A safe triangle from the pointer's last position on ファイル to the submenu's near edge keeps it open while the pointer crosses other rows on the way, with a 350 ms limit.
+- `GAP_STEPS` and the numeric prompts are deleted: only the drill-down menu used them.
+
 ## Open questions and risks
 
 - Can a 1em `wrap=off` textarea at the caret keep the IME candidate window next to our caret in WKWebView and WebKitGTK (IBus, Fcitx)? In particular, does a `vertical-rl` textarea make the OS lay the window out for vertical text? I could not verify this by reading.

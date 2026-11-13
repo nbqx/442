@@ -29,8 +29,8 @@ export interface Appearance {
   readonly type: TypeChoice;
   /** em in px. */
   readonly size: number;
-  /** The empty band between consecutive lines (lrTb) or columns (tbRl), in em. */
-  readonly lineGap: number;
+  /** From the start of one line (lrTb) or column (tbRl) to the start of the next, in em. stone's lineHeightScale. */
+  readonly linePitch: number;
   readonly align: Align;
   /** Line-start and line-end prohibition rules. */
   readonly kinsoku: boolean;
@@ -51,19 +51,11 @@ export const MIN_EFFECTIVE_SIZE = 9;
 
 export const SIZE_STEPS: readonly number[] = [12, 13, 14, 15, 16, 18, 20, 22, 24, 28, 32, 40];
 
-export const GAP_STEPS: readonly { readonly em: number; readonly label: string }[] = [
-  { em: 0.25, label: "詰める" },
-  { em: 0.5, label: "やや狭い" },
-  { em: 0.9, label: "標準" },
-  { em: 1.2, label: "やや広い" },
-  { em: 1.5, label: "広い" },
-];
-
 export const DEFAULT_APPEARANCE: Appearance = {
   direction: "lrTb",
   type: { japanese: null, fallback: "sans-serif", latin: { kind: "followJapanese" } },
   size: 18,
-  lineGap: 0.9,
+  linePitch: 1.9,
   align: "justify",
   kinsoku: true,
   punctuation: "contextual",

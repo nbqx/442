@@ -69,5 +69,5 @@ export function stubApp(host: Partial<Host> = {}): { app: AppContext; sheet: Stu
     fonts: { list: async () => ({ families: [], source: "system" }), has: () => false },
     ...host,
   };
-  return { app: { sheet, host: fullHost, settings, doc, ui: { openMenu: () => undefined } }, sheet, storage };
+  return { app: { sheet, host: fullHost, settings, doc, ui: { openSettings: () => undefined } }, sheet, storage };
 }
