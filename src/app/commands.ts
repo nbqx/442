@@ -1,7 +1,7 @@
 import { findPrompt, replacePrompt } from "../find/session";
 import { range } from "@memo/sheet";
 import { DEFAULT_APPEARANCE, nextSize, type Appearance } from "./appearance";
-import type { AppContext, Branch, CommandNode, Confirmation, Leaf, Rule } from "./command-types";
+import type { AppContext, Branch, CommandNode, Leaf, Rule } from "./command-types";
 
 function plain(id: string, label: string, run: Leaf["run"], extra: Partial<Omit<Leaf, "kind" | "id" | "label" | "run">> = {}): Leaf {
   return { kind: "leaf", id, label, run, ...extra };
@@ -27,9 +27,9 @@ async function copy(app: AppContext): Promise<boolean> {
 }
 
 const overUnsaved =
-  (proceed: string) =>
-  (app: AppContext): Confirmation | null =>
-    app.doc.isDirty() ? { proceed, cancel: "やめる" } : null;
+  (question: string) =>
+  (app: AppContext): string | null =>
+    app.doc.isDirty() ? question : null;
 
 function sized(id: string, label: string, shortcut: string, change: (a: Appearance) => Appearance): Leaf {
   return plain(id, label, (app) => app.settings.update((s) => ({ ...s, appearance: change(s.appearance) })), { shortcut, hidden: true });
@@ -40,8 +40,8 @@ export const FILE: Branch = {
   id: "file",
   label: "ファイル",
   children: [
-    plain("file.new", "新規", (app) => app.doc.newDoc(), { shortcut: "Mod+N", confirm: overUnsaved("破棄して新規") }),
-    plain("file.open", "開く…", (app) => app.doc.open(), { shortcut: "Mod+O", confirm: overUnsaved("破棄して開く…") }),
+    plain("file.new", "新規", (app) => app.doc.newDoc(), { shortcut: "Mod+N", confirm: overUnsaved("新しく開きますか？") }),
+    plain("file.open", "開く…", (app) => app.doc.open(), { shortcut: "Mod+O", confirm: overUnsaved("別のファイルを開きますか？") }),
     plain("file.save", "保存", (app) => app.doc.save(), { shortcut: "Mod+S" }),
     plain("file.saveAs", "別名で保存…", (app) => app.doc.saveAs(), { shortcut: "Mod+Shift+S" }),
   ],

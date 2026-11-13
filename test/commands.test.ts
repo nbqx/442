@@ -141,9 +141,18 @@ describe("the command tree", () => {
     const saved = stubApp().app;
     const dirty = stubApp();
     const unsaved = { ...dirty.app, doc: { ...dirty.app.doc, isDirty: () => true } };
-    const asks = (app: typeof saved) => leaves.map((leaf) => leaf.confirm?.(app)?.proceed ?? null);
+    const asks = (app: typeof saved) => leaves.map((leaf) => leaf.confirm?.(app) ?? null);
     expect(asks(saved)).toEqual([null, null, null, null]);
-    expect(asks(unsaved)).toEqual(["破棄して新規", "破棄して開く…", null, null]);
+    expect(asks(unsaved)).toEqual(["新しく開きますか？", "別のファイルを開きますか？", null, null]);
+  });
+
+  it("words no label with 破棄", () => {
+    const labels = (nodes: readonly CommandNode[]): string[] =>
+      nodes.flatMap((n) => (n.kind === "rule" ? [] : n.kind === "branch" ? [n.label, ...labels(n.children)] : [n.label]));
+    const unsaved = stubApp();
+    const app = { ...unsaved.app, doc: { ...unsaved.app.doc, isDirty: () => true } };
+    const questions = all(rootChildren()).flatMap((n) => (n.kind === "leaf" ? [n.confirm?.(app) ?? ""] : []));
+    expect([...labels(rootChildren()), ...questions].filter((s) => s.includes("破棄"))).toEqual([]);
   });
 
   it("steps the size from the hidden zoom leaves", async () => {

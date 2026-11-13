@@ -78,7 +78,7 @@ export function createSurface(deps: SurfaceDeps): SurfaceControl {
   });
   const submenu = createMenuView(deps.parent, "menu-sub", {
     point: (i) => pointSub(i),
-    choose: (i) => chooseSub(i),
+    choose: (i) => chooseSub(i, "pointer"),
   });
   const panel = createPanelView(deps.parent, {
     press: (row, at) => press(row, at),
@@ -117,10 +117,7 @@ export function createSurface(deps: SurfaceDeps): SurfaceControl {
   const subItems = (sub: Submenu): readonly MenuItem[] =>
     sub.asking === null
       ? subNodes(sub).map(itemOf)
-      : [
-          { kind: "item", label: sub.asking.question.proceed, key: "", enabled: true },
-          { kind: "item", label: sub.asking.question.cancel, key: "", enabled: true },
-        ];
+      : [{ kind: "item", label: sub.asking.question, key: "", enabled: true }];
 
   const motionAppearance = (): Appearance => {
     let a = committed();
@@ -342,17 +339,13 @@ export function createSurface(deps: SurfaceDeps): SurfaceControl {
     if (node !== undefined) activate(node, via);
   }
 
-  function chooseSub(index: number): void {
+  function chooseSub(index: number, via: "pointer" | "keys"): void {
     if (state.kind !== "menu" || state.sub === null) return;
     const { sub } = state;
     if (sub.asking !== null) {
-      if (index === 0) {
-        const { leaf } = sub.asking;
-        close("finish");
-        runLeaf(leaf, app, onError);
-      } else {
-        setMenu({ sub: { ...sub, asking: null, highlighted: null } });
-      }
+      const { leaf } = sub.asking;
+      close("finish");
+      runLeaf(leaf, app, onError);
       return;
     }
     const node = subNodes(sub)[index];
@@ -360,7 +353,7 @@ export function createSurface(deps: SurfaceDeps): SurfaceControl {
     if (node.kind === "leaf") {
       const question = node.confirm?.(app) ?? null;
       if (question !== null) {
-        setMenu({ sub: { ...sub, asking: { leaf: node, question }, highlighted: 1 }, keys: "sub" });
+        setMenu({ sub: { ...sub, asking: { leaf: node, question }, highlighted: via === "keys" ? 0 : null }, keys: "sub" });
         return;
       }
     }
@@ -393,7 +386,7 @@ export function createSurface(deps: SurfaceDeps): SurfaceControl {
     } else if (e.key === "Enter") {
       e.preventDefault();
       if (current === null) return;
-      if (inSub) chooseSub(current);
+      if (inSub) chooseSub(current, "keys");
       else chooseRoot(current, "keys");
     }
   }
@@ -783,7 +776,7 @@ export function createSurface(deps: SurfaceDeps): SurfaceControl {
     const question = node.confirm?.(app) ?? null;
     const parent = deps.root.children.find((n): n is Branch => n.kind === "branch" && n.children.includes(node));
     if (question !== null && parent !== undefined) {
-      openMenu(deps.nearCaret(), { branch: parent, highlighted: 1, asking: { leaf: node, question } });
+      openMenu(deps.nearCaret(), { branch: parent, highlighted: 0, asking: { leaf: node, question } });
       return;
     }
     close("finish");
