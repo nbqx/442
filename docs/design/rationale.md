@@ -164,7 +164,7 @@ A second spike measures the details this rests on: which textarea style causes t
 
 **Units and scale, decided with the user.** Numbers in the strip and the list carry a unit, smaller and paler after the value: `px` for size, `字` for line gap and for line length. The whole surface is drawn at 105 % of the base sizes, which replaces the 120 % above.
 
-**Colour, decided with the user from the prototype.** This overrides every `#1a1a1a` in this document. Ink is `#808080`, a mid grey chosen by the user for a softer page, and it is defined in exactly one place. Glyphs, caret, selection, menu text and controls all derive from it. The outer border of the menu, the strip and the dropdown lists is lighter than the ink: the ink mixed 45 % into white. Paper stays `#ffffff`.
+**Colour, decided with the user from the prototype.** This overrides every `#1a1a1a` in this document. Ink is `#808080`, a mid grey chosen by the user for a softer page, and it is defined in exactly one place. Glyphs, caret, selection, menu text and controls all derive from it. The outer border of the menu, the strip and the dropdown lists is lighter than the ink: the ink mixed 45 % into white. Paper stays `#ffffff`. Text in every menu (context menu, ファイル menu, settings panel, dropdown lists, find panel) uses one tone, the ink mixed 72 % into white. Full ink remains on the sheet itself and on the bar fill and thumb. So three values derive from the one ink: ink, tone and edge.
 
 **Command and settings surface, current decision.** This overrides the neo-brutalist panel, the wheel and the drill-down menu described below. The user tried each in the prototype and kept the layout while dropping the styling.
 
