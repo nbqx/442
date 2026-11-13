@@ -22,8 +22,8 @@ export interface Painter {
   readonly scroller: HTMLElement;
   /** The scrolled element every layer and the sink are positioned in. */
   readonly surface: HTMLElement;
-  /** Returns where the caret was drawn, in surface coordinates. */
-  paint(view: View): Rect;
+  /** Returns where the caret was drawn and the part of the surface the window shows, in surface coordinates. */
+  paint(view: View): { readonly caret: Rect; readonly visible: Rect };
   /**
    * The block range the window shows, widened by `around` window sizes on each side. Valid for the
    * frame the surface is drawn with now.
@@ -98,15 +98,23 @@ export function createPainter(container: HTMLElement): Painter {
     return element;
   };
 
-  function blocksInView(frame: Frame, around: number): { from: number; to: number } {
+  function windowOnSurface(): Rect {
     const window = scroller.getBoundingClientRect();
     const sheet = surface.getBoundingClientRect();
-    return blocksIn(frame, {
-      x: window.left - sheet.left - around * window.width,
-      y: window.top - sheet.top - around * window.height,
+    return { x: window.left - sheet.left, y: window.top - sheet.top, width: window.width, height: window.height };
+  }
+
+  function widened(window: Rect, around: number): Rect {
+    return {
+      x: window.x - around * window.width,
+      y: window.y - around * window.height,
       width: (1 + 2 * around) * window.width,
       height: (1 + 2 * around) * window.height,
-    });
+    };
+  }
+
+  function blocksInView(frame: Frame, around: number): { from: number; to: number } {
+    return blocksIn(frame, widened(windowOnSurface(), around));
   }
 
   function fit(frame: Frame): void {
@@ -152,7 +160,8 @@ export function createPainter(container: HTMLElement): Painter {
       fit(frame);
 
       // Stand-in paragraphs are never drawn, and only the window itself is sure to have none.
-      const shown = blocksInView(frame, view.doc.stale === 0 ? 1 : 0);
+      const visible = windowOnSurface();
+      const shown = blocksIn(frame, widened(visible, view.doc.stale === 0 ? 1 : 0));
       paintParagraphs(view, shown);
 
       const { ranges, current } = view.highlights;
@@ -181,7 +190,7 @@ export function createPainter(container: HTMLElement): Painter {
         caretPlace = here;
       }
       revealPadding = view.doc.resolved.em;
-      return caretBox;
+      return { caret: caretBox, visible };
     },
 
     blocksInView,

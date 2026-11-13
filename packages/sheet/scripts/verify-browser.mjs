@@ -340,6 +340,33 @@ try {
     check(near(start.caret.x + start.caret.w, WIDTH - 2 * EM) && near(start.caret.y, (HEIGHT - COLUMN * EM) / 2), "the first column is at the right edge and a 30 em column is centred down the window", start.caret);
     const tbRlCaret = await caretRectMatches();
     check(tbRlCaret.ok && tbRlCaret.rect.width > tbRlCaret.rect.height, "caretRect() in tbRl is the drawn horizontal caret bar in viewport coordinates", tbRlCaret);
+    {
+      const rect = await evaluate("sheet.caretRect()");
+      check(near(rect.x - start.sink.x, PITCH) && near(start.sink.y, rect.y) && near(start.sink.w, EM) && near(start.sink.h, EM), "in vertical writing the hidden textarea is a 1 em box one column pitch to the left of caretRect(), at the same height, so an IME window opens beside the column being typed", [start.sink, rect]);
+      await select(3);
+      const before = await state();
+      const beforeRect = await evaluate("sheet.caretRect()");
+      const point = { x: beforeRect.x + beforeRect.width / 2, y: beforeRect.y };
+      await send("Input.imeSetComposition", { text: "たてが", selectionStart: 3, selectionEnd: 3 });
+      await send("Input.imeSetComposition", { text: "たてがき", selectionStart: 4, selectionEnd: 4 });
+      const composing = await state();
+      const underline = await evaluate(`(() => { const r = document.querySelector(".mms-composition").getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; })()`);
+      check(composing.info.composing && composing.underlines === 1 && near(underline.y, before.caret.y, 1.5) && near(underline.h, 4 * EM, 2) && underline.x >= before.caret.x + EM - 1, "a vertical composition is underlined from the caret down its own column, to the right of the glyphs", [underline, before.caret]);
+      check(near(composing.sink.x, before.sink.x, 0.01) && near(composing.sink.y, before.sink.y, 0.01), "the hidden textarea does not move during a vertical composition", [before.sink, composing.sink]);
+      check((await evaluate(`sheet.offsetAt(${point.x}, ${point.y})`)) === 3, "offsetAt() still answers from the layout, not from where the hidden textarea sits", point);
+      await send("Input.insertText", { text: "縦書" });
+      await sleep(50);
+      await frames();
+      const committed = await state();
+      check(committed.text.slice(3, 5) === "縦書" && !committed.info.composing && committed.head === 5, "the vertical composition commits at the caret", committed.text.slice(0, 8));
+      check(near(before.sink.x - committed.sink.x, 0, 0.01) && near(committed.sink.y - before.sink.y, 2 * EM, 1.5), "after the composition the hidden textarea follows the caret down the column, still one column to the left", [before.sink, committed.sink]);
+      await press("z", "meta");
+      const undone = await state();
+      check(undone.text === start.text && undone.head === 3, "the vertical composition is one undo entry", undone.head);
+      const scroll = await evaluate(`[document.documentElement.scrollLeft, document.documentElement.scrollTop, document.querySelector(".mms-root").scrollLeft]`);
+      check(js(scroll) === js([0, 0, 0]), "the offset textarea does not make the page or the sheet's root scroll", scroll);
+      await select(0);
+    }
     await press("ArrowDown");
     const down = await state();
     check(down.head === 1 && near(down.caret.y - start.caret.y, EM, 1.5) && near(down.caret.x, start.caret.x), "tbRl ArrowDown moves one character down the column", down);
@@ -581,6 +608,24 @@ try {
     console.log(`note  under direction: rtl scrollLeft went from ${right.scrollLeft} to ${wheeled.scrollLeft} for a wheel event of deltaY ${wheelDelta}`);
     check(right.scrollLeft === 0 && wheelDelta > 0 && wheeled.scrollLeft === -wheelDelta && wheeled.scrollTop === 0, "in vertical writing a vertical wheel scrolls the columns horizontally, toward the left, by the wheel's distance", [right.scrollLeft, wheeled.scrollLeft, wheelDelta]);
     check(wheeled.paragraphs > 0 && wheeled.paragraphs < paragraphCount / 4, "vertical writing also mounts only the columns near the view", wheeled.paragraphs);
+    {
+      const edgeOffset = await evaluate(`sheet.offsetAt(${EM + 4}, 300)`);
+      await select(edgeOffset);
+      await frames();
+      const atEdge = await state();
+      const rect = await evaluate("sheet.caretRect()");
+      check(rect.x < PITCH && atEdge.sink.x >= -0.01 && atEdge.sink.x <= rect.x, "with the caret in the window's leftmost column the hidden textarea stays inside the window instead of a full column to the left", [atEdge.sink, rect]);
+      await typeCharacter("x");
+      await frames();
+      const typedAtEdge = await state();
+      check(typedAtEdge.scrollLeft === atEdge.scrollLeft && typedAtEdge.scrollTop === 0, "typing in the leftmost visible column does not make the browser scroll to the hidden textarea", [atEdge.scrollLeft, typedAtEdge.scrollLeft]);
+      await press("z", "meta");
+      await evaluate(`sheet.select(sheetApi.range(sheet.text().length, sheet.text().length))`);
+      await frames();
+      const last = await state();
+      const lastRect = await evaluate("sheet.caretRect()");
+      check(last.sink.x >= -0.01 && last.sink.x <= lastRect.x && near(last.sink.y, lastRect.y), "in the document's last column the hidden textarea stops at the sheet's left edge", [last.sink, lastRect]);
+    }
     await appear({});
   }
 
