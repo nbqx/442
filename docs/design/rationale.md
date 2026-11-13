@@ -165,7 +165,7 @@ A second spike measures the details this rests on: which textarea style causes t
 
 **行送り, decided with the user.** The setting is 行送り, not 行間: the distance from the start of one line to the start of the next, as a multiple of the type size. Default `1.90字`, range 1.20 to 3.00. In `Appearance` the field is `linePitch`, replacing `lineGap` everywhere in this document, and it is passed to stone's `lineHeightScale` directly.
 
-**Selection menu and dropdown details, decided with the user.** With text selected, a right click shows only コピー, 貼り付け, 切り取り. With nothing selected it shows the full menu. In the settings panel the whole row of a pick opens its list (name, box or ▾), every list row is clickable edge to edge, and the options in a list use the same small type as the setting names.
+**Selection menu and dropdown details, decided with the user.** With text selected, a right click shows only コピー, 貼り付け, 切り取り. With nothing selected it shows the full menu. A right click inside the selection keeps it. A right click outside it collapses the selection to the clicked position and shows the full menu, which needs an `offsetAt(x, y)` method on the handle. In the settings panel the whole row of a pick opens its list (name, box or ▾), every list row is clickable edge to edge, and the options in a list use the same small type as the setting names.
 
 **Reset, decided with the user.** The settings panel ends with a right-aligned button, デフォルトにする, under a pale rule. A click returns every setting to its default in one step and persists it. Text, selection and undo history are untouched.
 
