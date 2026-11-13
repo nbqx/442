@@ -156,6 +156,16 @@ A second spike measures the details this rests on: which textarea style causes t
 
 **Line length, from the user.** `maxInlineEm` and `maxColumnEm` are `number | null`: a cap in characters (defaults 40 and 30), or null to fill the window. The menu has one 行の長さ branch that edits the field for the direction in use, with steps from 20 to 50 characters, 窓に合わせる, and a number from 10 to 100. Text shorter than the window is centred across it.
 
+**Settings surface, final look, decided with the user from the prototype.** This overrides the wheel in the paragraph below.
+
+- A right click or Ctrl+click opens a small neo-brutalist panel at the pointer: monochrome only, white tiles with 2.5 px black borders and hard black offset shadows, heavy Gothic labels. One tile per setting, four per row, about 112 px wide.
+- A continuous setting (size, line gap, line length) shows its current value as a large number over a bar with a square thumb. Dragging anywhere on the tile, sideways or up and down, changes it. Shift is fine control and the scroll wheel works. The held tile inverts to black and sinks by its shadow.
+- A pick (alignment, direction, typeface, kinsoku, punctuation) shows small square buttons, the chosen one black and pressed.
+- The sheet is laid out again every frame while a value changes, the shown value eases toward the target, and it settles on a round value on release.
+- Esc closes the panel in one press from any state.
+- The quiet white sheet and the loud panel are a deliberate contrast. The panel is never on screen while writing.
+- The keyboard list (Mod+K, up and down for rows, left and right for values) stays as the second view of the same settings table, drawn in the same monochrome style.
+
 **Settings surface, decided with the user from an interactive prototype.** This replaces the drill-down context menu for typography settings.
 
 - One table of settings is the data. Each entry is either a continuous value (size, line gap, line length) or a pick from a few options (alignment, direction, typeface, kinsoku, punctuation). Two views derive from that table and nothing else lists the settings.
