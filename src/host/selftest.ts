@@ -481,25 +481,72 @@ const CHECKS: readonly Check[] = [
     name: "fullscreen",
     async run({ sheet, container }) {
       const control = createTauriFullscreen();
+      const mac = /Mac/.test(navigator.platform);
       const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 2500));
-      const size = (): readonly number[] => [innerWidth, innerHeight];
-      const look = () => ({ on: control.isOn(), size: size(), caret: sheet.selection().head, sinkFocused: document.activeElement === sinkOf(container), windowFocused: document.hasFocus() });
-      sheet.setText("全画面表示");
-      sheet.select(range(2, 2));
-      const windowed = look();
       const events: boolean[] = [];
       control.onChange((on) => events.push(on));
+      const look = async () => ({
+        on: control.isOn(),
+        shell: await invoke<Json>("is_sheet_fullscreen"),
+        page: [innerWidth, innerHeight],
+        caret: sheet.selection().head,
+        sinkFocused: document.activeElement === sinkOf(container),
+        windowFocused: document.hasFocus(),
+        window: await invoke<Json>("selftest_window_probe"),
+      });
+      sheet.setText("全画面表示");
+      sheet.select(range(2, 2));
+      sheet.focus();
+      await frames(2);
+      const windowed = await look();
       await control.set(true);
       await settle();
-      const entered = look();
+      const entered = await look();
+      await report({ check: "fullscreen_entered", on: entered.on });
+      sinkOf(container).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true }));
+      await settle();
+      const afterEscape = { on: control.isOn(), shell: await invoke<Json>("is_sheet_fullscreen"), caret: sheet.selection().head };
       await control.set(false);
       await settle();
-      const left = look();
-      const ok = !windowed.on && entered.on && !left.on && entered.size[1] !== windowed.size[1] && left.size[0] === windowed.size[0] && left.size[1] === windowed.size[1] && events.join() === "true,false";
-      return { ok, windowed, entered, left, screen: [screen.width, screen.height], events };
+      const left = await look();
+      const kept = [windowed, entered, left].every((step) => step.caret === 2 && step.sinkFocused);
+      const common = !windowed.on && entered.on && entered.shell === true && afterEscape.on && !left.on && left.shell === false && events.join() === "true,false" && kept;
+      const verdict = mac ? macFullscreenVerdict(windowed.window, entered.window, left.window, entered.page, windowed.page, left.page) : { ok: left.page.join() === windowed.page.join() };
+      return { ok: common && verdict.ok, verdict, screen: [screen.width, screen.height], windowed, entered, afterSyntheticEscape: afterEscape, left, events };
     },
   },
 ];
+
+interface WindowProbe {
+  readonly screen: { readonly frame: readonly number[]; readonly notchInset: number };
+  readonly windowFrame: readonly number[];
+  readonly contentBounds: readonly number[];
+  readonly pageFrames: readonly (readonly number[])[];
+  readonly titled: boolean;
+  readonly nativeFullscreenOff: boolean;
+  readonly appActive: boolean;
+  readonly appPresentation: readonly string[];
+  readonly systemPresentation: readonly string[];
+}
+
+/** What the full screen check requires of AppKit's own answers on macOS. */
+function macFullscreenVerdict(before: Json, during: Json, after: Json, pageDuring: readonly number[], pageBefore: readonly number[], pageAfter: readonly number[]): { readonly ok: boolean } & { readonly [key: string]: Json } {
+  const [b, d, a] = [before, during, after] as unknown as WindowProbe[];
+  if (b === undefined || d === undefined || a === undefined) return { ok: false };
+  const hidden = (options: readonly string[]): boolean => options.includes("hideMenuBar") && options.includes("hideDock") && !options.includes("autoHideMenuBar") && !options.includes("autoHideDock");
+  const pageHeight = d.pageFrames[0]?.[3];
+  const facts = {
+    nativeFullscreenOff: b.nativeFullscreenOff,
+    appActiveDuring: d.appActive,
+    appHidesBarsDuring: hidden(d.appPresentation),
+    systemHidesBarsDuring: hidden(d.systemPresentation),
+    windowCoversScreen: d.windowFrame.join() === d.screen.frame.join() && !d.titled,
+    pageBelowNotch: pageHeight === (d.contentBounds[3] ?? 0) - d.screen.notchInset && pageDuring[1] === pageHeight,
+    presentationRestored: a.appPresentation.join() === b.appPresentation.join(),
+    frameRestored: a.windowFrame.join() === b.windowFrame.join() && a.titled && pageAfter.join() === pageBefore.join(),
+  };
+  return { ok: Object.values(facts).every(Boolean), ...facts };
+}
 
 async function report(line: Json): Promise<void> {
   await invoke("selftest_report", { line: JSON.stringify(line) });

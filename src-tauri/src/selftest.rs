@@ -12,7 +12,7 @@ use crate::fonts::{self, FaceFile, Family, Reach};
 const PREFIX: &str = "MEMO_SELFTEST";
 const DEADLINE: Duration = Duration::from_secs(150);
 const PROBE_DUMP_AFTER: Duration = Duration::from_secs(15);
-const COMMANDS: &[&str] = &["selftest_report", "selftest_finish", "selftest_register_temp", "selftest_font_sources", "selftest_font_bytes"];
+const COMMANDS: &[&str] = &["selftest_report", "selftest_finish", "selftest_register_temp", "selftest_font_sources", "selftest_font_bytes", "selftest_window_probe"];
 
 pub fn enabled() -> bool {
   std::env::var("MEMO_SELFTEST").as_deref() == Ok("1")
@@ -199,4 +199,71 @@ pub async fn selftest_font_bytes(row: usize, whole_file: bool, index: Option<u32
   .await
   .map_err(|e| e.to_string())?
   .map(tauri::ipc::Response::new)
+}
+
+#[cfg(target_os = "macos")]
+fn presentation_names(options: objc2_app_kit::NSApplicationPresentationOptions) -> Vec<&'static str> {
+  use objc2_app_kit::NSApplicationPresentationOptions as O;
+  [
+    (O::AutoHideDock, "autoHideDock"),
+    (O::HideDock, "hideDock"),
+    (O::AutoHideMenuBar, "autoHideMenuBar"),
+    (O::HideMenuBar, "hideMenuBar"),
+    (O::FullScreen, "fullScreen"),
+    (O::AutoHideToolbar, "autoHideToolbar"),
+    (O::DisableProcessSwitching, "disableProcessSwitching"),
+    (O::DisableForceQuit, "disableForceQuit"),
+  ]
+  .into_iter()
+  .filter(|(flag, _)| options.contains(*flag))
+  .map(|(_, name)| name)
+  .collect()
+}
+
+#[cfg(target_os = "macos")]
+fn rect(r: objc2_foundation::NSRect) -> serde_json::Value {
+  serde_json::json!([r.origin.x, r.origin.y, r.size.width, r.size.height])
+}
+
+/// What AppKit and Tauri say about the window and the app, read on the main thread.
+#[cfg(target_os = "macos")]
+fn window_probe<R: Runtime>(window: &tauri::WebviewWindow<R>) -> Result<serde_json::Value, String> {
+  use objc2_app_kit::{NSApplication, NSWindowCollectionBehavior, NSWindowStyleMask};
+
+  let mtm = objc2::MainThreadMarker::new().ok_or("not on the main thread")?;
+  let app = NSApplication::sharedApplication(mtm);
+  let ns_window = unsafe { crate::fullscreen::macos::ns_window(window)? };
+  let screen = ns_window.screen().ok_or("the window is on no screen")?;
+  let content = ns_window.contentView().ok_or("the window has no content view")?;
+  let page: Vec<serde_json::Value> = content.subviews().iter().map(|v| rect(v.frame())).collect();
+  let e = |err: tauri::Error| err.to_string();
+  let (outer_pos, outer_size, inner_pos, inner_size) =
+    (window.outer_position().map_err(e)?, window.outer_size().map_err(e)?, window.inner_position().map_err(e)?, window.inner_size().map_err(e)?);
+  Ok(serde_json::json!({
+    "screen": { "frame": rect(screen.frame()), "visibleFrame": rect(screen.visibleFrame()), "notchInset": crate::fullscreen::macos::notch_inset(ns_window) },
+    "windowFrame": rect(ns_window.frame()),
+    "contentBounds": rect(content.bounds()),
+    "pageFrames": page,
+    "outer": { "position": [outer_pos.x, outer_pos.y], "size": [outer_size.width, outer_size.height] },
+    "inner": { "position": [inner_pos.x, inner_pos.y], "size": [inner_size.width, inner_size.height] },
+    "scale": window.scale_factor().map_err(e)?,
+    "titled": ns_window.styleMask().contains(NSWindowStyleMask::Titled),
+    "nativeFullscreenOff": ns_window.collectionBehavior().contains(NSWindowCollectionBehavior::FullScreenNone),
+    "appActive": app.isActive(),
+    "appPresentation": presentation_names(app.presentationOptions()),
+    "systemPresentation": presentation_names(app.currentSystemPresentationOptions()),
+  }))
+}
+
+#[tauri::command]
+pub async fn selftest_window_probe<R: Runtime>(window: tauri::WebviewWindow<R>) -> Result<serde_json::Value, String> {
+  refuse_unless_enabled()?;
+  #[cfg(target_os = "macos")]
+  return crate::fullscreen::on_main(&window, window_probe).await?;
+  #[cfg(not(target_os = "macos"))]
+  {
+    let e = |err: tauri::Error| err.to_string();
+    let (outer_size, inner_size) = (window.outer_size().map_err(e)?, window.inner_size().map_err(e)?);
+    Ok(serde_json::json!({ "outer": { "size": [outer_size.width, outer_size.height] }, "inner": { "size": [inner_size.width, inner_size.height] }, "fullscreen": window.is_fullscreen().map_err(e)? }))
+  }
 }

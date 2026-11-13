@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The sheet's file handles and the installed font list. From core only the window's full screen state and the resize event that reports it.",
+  "description": "The sheet's file handles, the installed font list and the sheet's full screen. From core only listening for the full screen change event.",
   "windows": ["main"],
   "permissions": [
     "allow-pick-open",
@@ -10,8 +10,8 @@
     "allow-write-file-atomic",
     "allow-list-fonts",
     "allow-read-font-face",
-    "core:window:allow-is-fullscreen",
-    "core:window:allow-set-fullscreen",
+    "allow-is-sheet-fullscreen",
+    "allow-set-sheet-fullscreen",
     "core:event:allow-listen",
     "core:event:allow-unlisten"
   ]
