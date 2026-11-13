@@ -8,12 +8,17 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "demo:build": "esbuild demo/main.ts --bundle --format=iife --target=es2022 --outfile=demo/dist/demo.js",
+    "verify:browser": "pnpm demo:build && node scripts/verify-browser.mjs"
   },
   "dependencies": {
     "@non-standardworld/stone-engine.js": "0.3.1"
   },
   "devDependencies": {
+    "@types/jsdom": "^30.0.0",
+    "esbuild": "^0.28.2",
+    "jsdom": "^31.0.1",
     "typescript": "^5.9.0",
     "vitest": "^3.2.0"
   }

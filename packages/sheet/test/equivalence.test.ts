@@ -2,8 +2,8 @@ import { layoutText, type Rect, type StoneContext } from "@non-standardworld/sto
 import { describe, expect, test } from "vitest";
 import { DEFAULT_APPEARANCE } from "../src/appearance";
 import { LayoutStore, lineOriginOf, type DocLayout } from "../src/layout-store";
-import { GridMeasurer, resolveLayout } from "../src/paper";
-import { DIRECTIONS, GENKO, PLAIN, place, real, resolve } from "./fixtures";
+import { resolveLayout } from "../src/resolve-layout";
+import { COMPOSITIONS, DIRECTIONS, place, real } from "./fixtures";
 
 const LONG =
   "吾輩は猫である。名前はまだ無い。どこで生れたかとんと見当がつかぬ。「何でも薄暗い」じめじめした所で、" +
@@ -24,9 +24,9 @@ const TEXTS: readonly (readonly [string, string])[] = [
 ];
 
 function wholeText(text: string, doc: DocLayout): StoneContext {
-  const { key, grid } = doc.resolved;
+  const { key } = doc.resolved;
   const size = key.direction === "lrTb" ? { width: key.lineLength } : { height: key.lineLength };
-  return layoutText(text, key.options, grid === null ? real : new GridMeasurer(grid), size);
+  return layoutText(text, key.options, real, size);
 }
 
 /** A rect of a paragraph's own layout, moved to where the whole-text layout has that paragraph. */
@@ -76,12 +76,9 @@ function expectSameAsWholeText(text: string, doc: DocLayout): void {
 }
 
 describe.each(DIRECTIONS)("paragraph layout equals whole-text layout, %s", (direction) => {
-  describe.each([
-    ["plain", PLAIN],
-    ["genkō", GENKO],
-  ] as const)("%s paper", (_name, paper) => {
+  describe.each(COMPOSITIONS)("%s", (_name, overrides) => {
     test.each(TEXTS)("%s", (_title, text) => {
-      expectSameAsWholeText(text, place(text, direction, paper));
+      expectSameAsWholeText(text, place(text, direction, overrides));
     });
   });
 
@@ -92,7 +89,7 @@ describe.each(DIRECTIONS)("paragraph layout equals whole-text layout, %s", (dire
   });
 });
 
-describe.each(DIRECTIONS)("glyph origins on plain paper, %s", (direction) => {
+describe.each(DIRECTIONS)("glyph origins, %s", (direction) => {
   test.each(TEXTS)("%s", (_title, text) => {
     const doc = place(text, direction);
     const whole = wholeText(text, doc);
@@ -112,6 +109,5 @@ describe.each(DIRECTIONS)("glyph origins on plain paper, %s", (direction) => {
 test("the fixtures wrap, so the comparison covers soft-wrapped lines", () => {
   for (const direction of DIRECTIONS) {
     expect(place(LONG, direction).paragraphs[0].layout.lineCount).toBeGreaterThan(5);
-    expect(resolve(direction, GENKO).grid?.pitch).toBe(10);
   }
 });

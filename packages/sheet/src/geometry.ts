@@ -90,13 +90,10 @@ function affinityOn(layout: ParaLayout, line: number, boundary: number): Affinit
 
 function inlineOfBoundary(doc: DocLayout, layout: ParaLayout, line: number, boundary: number): number {
   const start = layout.lineStarts[line];
-  const { grid } = doc.resolved;
-  // On genkō paper edges come from the cell lattice. A frame there is the glyph box, not the cell.
-  if (grid !== null) return (boundary - start) * grid.pitch;
   const end = layout.lineStarts[line + 1];
   const { ctx } = layout;
   if (boundary < end) return inlineStartOf(ctx, ctx.runs[boundary]);
-  return end > start ? inlineEndOf(ctx, ctx.runs[end - 1]) : 0;
+  return end > start ? inlineEndOf(ctx, ctx.runs[end - 1]) : doc.resolved.emptyInline;
 }
 
 function boundaryNear(doc: DocLayout, layout: ParaLayout, line: number, inline: number): number {
@@ -133,22 +130,22 @@ export function caretRect(doc: DocLayout, head: Offset, affinity: Affinity): Log
 }
 
 /**
- * One rect per visual line. On plain paper a rect also covers the gap before its line, so a selection
- * over several lines is one area. On genkō paper a rect covers whole cells. A selected "\n" adds half
- * an em after its line, or one cell. Only paragraphs that reach into visible are visited.
+ * One rect per visual line. A rect also covers the gap before its line, so a selection over several
+ * lines is one area. A selected "\n" adds half an em after its line. Only paragraphs that reach into
+ * visible are visited.
  */
 export function selectionRects(
   doc: DocLayout,
   range: TextRange,
   visible: { readonly from: number; readonly to: number },
 ): LogicalRect[] {
-  const { em, linePitch, grid } = doc.resolved;
+  const { em, linePitch } = doc.resolved;
   const from = posOfOffset(doc, range.start);
   const to = posOfOffset(doc, range.end);
   const firstPara = Math.max(from.para, paragraphAtBlock(doc, visible.from));
   const lastPara = Math.min(to.para, paragraphAtBlock(doc, visible.to));
-  const newlineSize = grid === null ? em / 2 : grid.pitch;
-  const gap = grid === null ? linePitch - em : 0;
+  const newlineSize = em / 2;
+  const gap = linePitch - em;
 
   const rects: LogicalRect[] = [];
   for (let para = firstPara; para <= lastPara; para++) {

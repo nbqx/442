@@ -11,6 +11,12 @@ test("range orders its ends, so a TextRange never runs backwards", () => {
   expect(() => sheet.range(0, 1.5)).toThrow(RangeError);
 });
 
-test("the default appearance is horizontal plain paper", () => {
-  expect(sheet.DEFAULT_APPEARANCE).toMatchObject({ direction: "lrTb", paper: { kind: "plain" }, size: 18, lineGap: 0.9 });
+test("the default appearance is horizontal writing capped at 40 em per line and 30 em per column", () => {
+  expect(sheet.DEFAULT_APPEARANCE).toMatchObject({
+    direction: "lrTb",
+    size: 18,
+    lineGap: 0.9,
+    maxInlineEm: 40,
+    maxColumnEm: 30,
+  });
 });

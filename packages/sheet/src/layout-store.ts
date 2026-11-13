@@ -1,5 +1,5 @@
 import { SCRIPTS, layoutText, type FontMeasurer, type StoneContext } from "@non-standardworld/stone-engine.js";
-import { GridMeasurer, centerGlyphsInCells, type ResolvedLayout } from "./paper";
+import type { ResolvedLayout } from "./resolve-layout";
 import { offset, type Offset } from "./text";
 
 /** One laid-out paragraph: the text between two "\n", without them. Immutable once built. */
@@ -67,10 +67,9 @@ export function lineOriginOf(ctx: StoneContext): number {
 }
 
 export function layoutParagraph(text: string, resolved: ResolvedLayout, real: FontMeasurer): ParaLayout {
-  const { key, grid, linePitch } = resolved;
+  const { key, linePitch } = resolved;
   const size = key.direction === "lrTb" ? { width: key.lineLength } : { height: key.lineLength };
-  const ctx = layoutText(text, key.options, grid === null ? real : new GridMeasurer(grid), size);
-  if (grid !== null) centerGlyphsInCells(ctx, real, grid);
+  const ctx = layoutText(text, key.options, real, size);
 
   const { runs, lineCount } = ctx;
   const runStarts = new Int32Array(runs.length + 1);
