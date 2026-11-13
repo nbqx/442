@@ -156,6 +156,8 @@ A second spike measures the details this rests on: which textarea style causes t
 
 **Line length, from the user.** `maxInlineEm` and `maxColumnEm` are `number | null`: a cap in characters (defaults 40 and 30), or null to fill the window. The menu has one 行の長さ branch that edits the field for the direction in use, with steps from 20 to 50 characters, 窓に合わせる, and a number from 10 to 100. Text shorter than the window is centred across it.
 
+**Colour, decided with the user from the prototype.** This overrides every `#1a1a1a` in this document. Ink is `#808080`, a mid grey chosen by the user for a softer page, and it is defined in exactly one place. Glyphs, caret, selection, menu text and controls all derive from it. The outer border of the menu, the strip and the dropdown lists is lighter than the ink: the ink mixed 45 % into white. Paper stays `#ffffff`.
+
 **Command and settings surface, current decision.** This overrides the neo-brutalist panel, the wheel and the drill-down menu described below. The user tried each in the prototype and kept the layout while dropping the styling.
 
 - One look for every floating element: white background, a 1 px ink border, no shadow, no rounded corners, regular-weight Gothic at about 12 px, hover as a faint grey fill, the chosen option marked with ✓. It is drawn at 120 % of those base sizes.
