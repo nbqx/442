@@ -156,6 +156,17 @@ A second spike measures the details this rests on: which textarea style causes t
 
 **Line length, from the user.** `maxInlineEm` and `maxColumnEm` are `number | null`: a cap in characters (defaults 40 and 30), or null to fill the window. The menu has one 行の長さ branch that edits the field for the direction in use, with steps from 20 to 50 characters, 窓に合わせる, and a number from 10 to 100. Text shorter than the window is centred across it.
 
+**Command and settings surface, current decision.** This overrides the neo-brutalist panel, the wheel and the drill-down menu described below. The user tried each in the prototype and kept the layout while dropping the styling.
+
+- One look for every floating element: white background, a 1 px ink border, no shadow, no rounded corners, regular-weight Gothic at about 12 px, hover as a faint grey fill, the chosen option marked with ✓. It is drawn at 120 % of those base sizes.
+- A right click or Ctrl+click on the sheet opens two pieces at the pointer, in that one look. A vertical context menu holds the commands: 切り取り, コピー, 貼り付け, すべて選択, then 検索 and 置換, then 新規, 開く, 保存, 別名で保存, each with its shortcut in pale grey. A slim horizontal strip beside it holds the eight settings.
+- In the strip, a continuous setting (大きさ, 行間, 行の長さ) shows its value as a number next to a hairline bar with a small thumb. Dragging anywhere in its cell, sideways or up and down, changes it, with Shift for fine control. A setting with two options (組方向, 禁則) is a button that flips. A setting with three or more (揃え, 書体, 約物) is a dropdown list, where pointing at a row previews it and a click commits.
+- Values change continuously, the sheet is laid out again every frame, the shown value eases toward the target, and it settles on a round value on release.
+- The direction setting is named 組方向. Switching it fades the sheet out and back in.
+- Esc closes everything in one press and restores a value that was only being previewed.
+- The keyboard list (Mod+K) stays as the second view of the same settings table, in the same look.
+- The prototype is `asobi.html` in the session scratchpad. The app follows its behaviour, not its code.
+
 **Settings surface, final look, decided with the user from the prototype.** This overrides the wheel in the paragraph below.
 
 - A right click or Ctrl+click opens a small neo-brutalist panel at the pointer: monochrome only, white tiles with 2.5 px black borders and hard black offset shadows, heavy Gothic labels. One tile per setting, four per row, about 112 px wide.
