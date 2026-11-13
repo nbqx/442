@@ -63,6 +63,8 @@ export interface SheetInfo {
   readonly reduced: { readonly size: boolean; readonly chars: boolean };
   /** The Latin face as laid out: null family is the Japanese typeface's own Latin. scale is stone's fonts.latin.scale. */
   readonly latin: { readonly family: string | null; readonly scale: number; readonly source: LatinSource };
+  /** The blank band the sheet keeps at each end of a line, in px. A full line is the container's size along it less two of these. */
+  readonly margin: number;
   /** The text's size across its lines, with the margins the fit keeps, in px: the height in lrTb, the width in tbRl. */
   readonly blockExtent: number;
 }

@@ -591,6 +591,13 @@ try {
     check(back.focusOnSink && back.look === "blinking" && back.head === text.length && back.scrollTop === 5000, "resume() focuses the sheet and restores the captured selection and scroll", back);
     check((await evaluate("[window.token.start, window.token.end]")).join() === `${text.length},${text.length}`, "the token carries the captured selection");
 
+    await evaluate(`sheet.select(sheetApi.range(60, 60)); document.getElementById("elsewhere").focus();`);
+    await frames();
+    const blurred = await state();
+    check(!blurred.focusOnSink && blurred.look === "hidden", "a sheet that lost focus without being suspended draws no caret, so a page with several sheets shows one", blurred.look);
+    await evaluate("sheet.focus()");
+    check((await state()).look === "blinking", "focus() brings the caret back", (await state()).look);
+
     await evaluate(`window.token = sheet.suspend(); document.getElementById("elsewhere").focus(); sheet.select(sheetApi.range(60, 64));`);
     await evaluate("window.token.resume()");
     const newer = await state();
@@ -981,7 +988,8 @@ try {
     await frames();
     const fitted = await noteState();
     check(fitted.scrollWidth === fitted.clientWidth && near(fitted.caret.x, 300, 0.6) && near(fitted.caret.w, NOTE_EM, 0.6), "a container given that extent shows the column edge to edge and has nothing to scroll", fitted);
-    check(fitted.chars === Math.floor((200 - 4 * NOTE_EM) / NOTE_EM), "its column still keeps the margin along the line, so its length follows the container's height", fitted.chars);
+    const noteMargin = await evaluate("note.info().margin");
+    check(noteMargin === 2 * NOTE_EM && fitted.chars === Math.floor((200 - 2 * noteMargin) / NOTE_EM), "info().margin is the 2 em the column still keeps at each end, so its length follows the container's height", [noteMargin, fitted.chars]);
     await evaluate(`note.select(sheetApi.range(6, 6))`);
     await pressEnter();
     const entered = await noteState();

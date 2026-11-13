@@ -155,7 +155,9 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
   function caretLook(): CaretLook {
     const { start, end } = state.snapshot.selection;
     if (start !== end) return "hidden";
-    return state.suspended !== null || !sink.hasFocus() ? "steady" : "blinking";
+    if (state.suspended !== null) return "steady";
+    // A page can hold several sheets. Only the one being typed in, or held for a menu, shows where its caret is.
+    return sink.hasFocus() ? "blinking" : "hidden";
   }
 
   function compositionRange(): TextRange | null {
@@ -695,6 +697,7 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
         charsPerLine: state.doc.resolved.chars,
         reduced: state.doc.resolved.reduced,
         latin: { family: state.doc.resolved.latin.pairing.family, scale: state.doc.resolved.latin.scale, source: state.doc.resolved.latin.pairing.source },
+        margin: state.doc.resolved.margin,
         blockExtent: blockExtent(state.doc, fit),
       };
     },
