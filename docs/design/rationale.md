@@ -132,6 +132,22 @@ Where this section and the rest of the document or `sketch.ts` disagree, this se
 - Paragraph SVG is inserted as an HTML string. The engine escapes text with `escapeText` and attribute values, including `font-family`, with `escapeAttr` (render/svg.ts:405-411, 460-472). The core keeps that as the only string path, and a test feeds `<script>`, quotes and `&` through text and through a font family name and asserts the parsed DOM has no element other than the engine's own. Font family names from settings or the typed-name prompt are validated at the settings boundary (no quotes, angle brackets, semicolons or control characters).
 - `tauri.conf.json` sets a CSP with `script-src 'self'` and no inline script. The browser build sets the same policy in a meta tag.
 
+**Undo is owned by the core, decided with the user after the first WebKit spike.** This overrides "native undo is the only undo stack", the `execCommand("insertText")` edit path, and the tradeoff bullet that accepts `execCommand`, everywhere in this document and in `sketch.ts`.
+
+Measured in WKWebView inside `tauri dev` on macOS (spike commit `cbca1eb` on branch `shell`):
+- `execCommand("insertText")` into the hidden textarea costs about 14 ms per newline inserted: 500 lines of 40 characters took 6.85 s. `setRangeText` and `.value =` of 1 MB took 1 ms.
+- Programmatic `insertText` calls merge into one native undo step, across blur and across a 1.2 s pause. One native undo after a replace-all went to the empty string.
+
+So:
+- The textarea still owns text, selection, IME composition and clipboard. It no longer owns undo.
+- The core keeps one history of edits (`start`, removed text, inserted text, selection before and after). `sync()` derives each edit by comparing the value before and after, using the common prefix and suffix. Typing merges into the previous entry by a grouping rule. A composition is one entry, recorded when it ends.
+- `edit()` writes with `setRangeText`, records one entry, and never calls `execCommand`. Paste is taken from the `paste` event and goes through `edit()`.
+- Undo and redo are core operations on that history, written back with `setRangeText`. Native undo never runs: the core cancels `beforeinput` `historyUndo` and `historyRedo`, and handles Mod+Z and Mod+Shift+Z itself. The handle gains `undo()` and `redo()`.
+- The macOS Edit menu keeps cut, copy, paste and select all, and drops Undo and Redo, so Cmd+Z reaches the page.
+- `setText()` clears the history.
+
+A second spike measures the details this rests on: which textarea style causes the per-newline cost, the cost of one keystroke at 1,000 to 300,000 characters, whether `historyUndo` can be cancelled, and what `setRangeText` does to the selection.
+
 **Build order and output, from the user.** The web build comes first and must run as a standalone `index.html`. Tauri wraps that same build afterwards. So `pnpm build` produces `dist/index.html` with its script and styles inlined into the one file, and the file works when opened directly from disk (`file://`), where browsers refuse separate ES module files. No dev server is needed to use the app. Everything that needs Tauri sits behind `Host`, and the browser `Host` is the default, so the single file is complete without it. `src-tauri` sets `frontendDist` to `../dist` and adds nothing to the web code except the Tauri `Host`.
 
 **Defaults chosen without asking, each reversible.** Palette hotkey Mod+K. Ctrl+A and Ctrl+E go to the visual line or column. One Latin letter per cell on genkō paper, centred. Select-all on Linux is Ctrl+Shift+A and a palette row. Files are UTF-8 with a Shift_JIS read fallback.
