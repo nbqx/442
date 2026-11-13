@@ -1,0 +1,13 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "The sheet's file handles and the installed font list. Nothing from core or the dialog plugin.",
+  "windows": ["main"],
+  "permissions": [
+    "allow-pick-open",
+    "allow-pick-save",
+    "allow-read-file",
+    "allow-write-file-atomic",
+    "allow-list-font-families"
+  ]
+}
