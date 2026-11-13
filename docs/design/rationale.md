@@ -268,7 +268,7 @@ Recorded when the command and settings surface replaced the drill-down menu.
 - The ink is one custom property, `--memo-ink`, read by the core with `DEFAULT_INK` as the only literal. The app derives `--tone` and `--edge` from it. A test fails on any other colour literal.
 - A change of appearance lays out only the paragraphs in the window and the caret's. The others keep their earlier layout as a stand-in for their line count until a background pass in 8 ms slices, started once the key has held for 120 ms, replaces them. The window stays on the paragraph it showed.
 - One settings table (`src/app/settings-table.ts`) drives the panel, the keyboard and validation. The panel is also the keyboard view, so there is no separate list.
-- The context menu's rows are a function of the editor state (`contextMenu`). A right click never moves the selection: the handle has no point-to-offset call, and adding one to the core for this alone was not worth widening its contract.
+- The context menu's rows are a function of the editor state (`contextMenu`). A right click or Ctrl+click inside the selection, ends included, keeps it and shows the clipboard rows. Anywhere else it puts the caret where a primary click would and shows the full menu. The handle's `offsetAt(x, y)` gives that position through the pointer's own hit testing. The app decides what the press means, and nothing happens during a composition.
 - The ファイル menu opens beside the root on hover. A safe triangle from the pointer's last position on ファイル to the submenu's near edge keeps it open while the pointer crosses other rows on the way, with a 350 ms limit.
 - `GAP_STEPS` and the numeric prompts are deleted: only the drill-down menu used them.
 
@@ -281,6 +281,11 @@ Recorded when automatic Latin pairing reached the app.
 - Under 控えめ the Japanese typeface's own Latin is also set at 0.9, as in the prototype. A null Japanese family keeps its own Latin, since there is no name to classify.
 - The 欧文書体 box shows the face the sheet is laying out, which follows a preview while a list is pointed at. 自動（代替） marks a missing chosen family, and the box's tooltip names it.
 - Measured pairings: Hiragino Mincho, Toppan Bunkyu Mincho and YuMincho with Palatino; Hiragino Sans with Helvetica Neue; Hiragino Kaku Gothic ProN, YuGothic and Toppan Bunkyu Gothic with Noto Sans; Hiragino Maru Gothic and Osaka with Arial; Tsukushi A Round Gothic with Avenir Next; Klee keeps its own Latin.
+
+Recorded when Tab was fixed.
+
+- Tab inserts one tab character through the typing path, replacing a selection. Shift+Tab is kept from the browser and does nothing. During a composition both belong to the IME. In the menu and the panel Tab keeps the browser's meaning. The panel's controls are not tabbable, so Tab from the font filter moves focus to the sheet's textarea while the panel stays open.
+- A tab is a blank `TAB_EM` (2) em of the effective size long in both directions. The measurer handed to stone supplies the width, so layout, caret, selection and hit testing agree. stone has no tab stops, so tabs do not align columns. A tab that fits at a line end collapses to nothing under justification, as a trailing space does. One that does not fit starts the next line and keeps its 2 em.
 
 ## Open questions and risks
 
