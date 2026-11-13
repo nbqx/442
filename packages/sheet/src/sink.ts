@@ -54,7 +54,7 @@ export function createSink(parent: HTMLElement, signal: AbortSignal): Sink {
   const doc = parent.ownerDocument;
   const element = doc.createElement("textarea");
   element.className = CLASS.sink;
-  element.wrap = "off";
+  element.wrap = "soft";
   element.spellcheck = false;
   element.autocapitalize = "off";
   element.setAttribute("autocorrect", "off");
