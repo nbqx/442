@@ -1578,6 +1578,21 @@ try {
       check(ending.length >= 2 && ending.at(-1).left >= 7.5 && ending.at(-1).right > lastString.x + lastString.width, "a note on the text's last column does not pass the left end of the text: it is whole in the window and starts to the right of its column", [ending.at(-1), lastString]);
       check(ending.at(-2).right > ending.at(-1).right && ending.at(-2).left - ending.at(-1).right >= 14.4 * 1.5 - 0.6, "the note before it keeps its gap, moved right when it has to", [ending.at(-2), ending.at(-1)]);
       await press("Enter");
+
+      const caretBefore = await sheet("selection()");
+      await click(700, HEIGHT * 0.7 + 100);
+      check((await focusInText()) && (await sheet("selection()")).head === caretBefore.head, "a click on the blank of the lower tier leaves the caret in the text where it was", await sheet("selection()"));
+      await rightClick(700, HEIGHT * 0.7 + 100);
+      await sleep(250);
+      check((await evaluate(allClosed)) && (await sheet("selection()")).head === caretBefore.head, "a right click on the blank of the lower tier opens no menu and moves no caret", await sheet("selection()"));
+
+      const lastNote = (await noteBoxes()).at(-1);
+      await click((lastNote.left + lastNote.right) / 2, HEIGHT * 0.7 + 60);
+      await waitFor("window.__memoNotes().editing !== null", "a click puts the caret in the last note before the mode is left");
+      await pickMode("縦組");
+      check((await focusInText()) && (await sheet("text()")).endsWith("右へ寄る。") && (await sheet("text()")).includes("［注2］"), "leaving なんクリ with the caret in a note writes the file's text into the sheet and gives the caret to the text", (await sheet("text()")).slice(-30));
+      await pickMode("なんクリ");
+      check((await inspect()).notes.length === 2, "and the notes come back on returning", await inspect());
     }
 
     await evaluate(`window.__memoFile.open("")`);

@@ -92,8 +92,7 @@ installShortcuts(window, shortcuts, { isMac, composing: () => workspace.active.i
 
 /** A press that asks for the menu first gives the caret to the editor it landed in, so the menu is about that editor. */
 const openAt = (at: Point, pressed: EventTarget | null): void => {
-  workspace.activate(pressed);
-  surface.openMenu(at);
+  if (workspace.activate(pressed)) surface.openMenu(at);
 };
 for (const tier of [container, notesTier]) {
   tier.addEventListener(

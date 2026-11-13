@@ -40,8 +40,11 @@ export interface Workspace extends AppearanceTarget, TextSource {
   readonly notes: NoteCommands;
   /** The file's text may have changed. */
   onChange(listener: () => void): () => void;
-  /** Gives the caret to the editor a press landed in, before a menu opens over it. */
-  activate(target: EventTarget | null): void;
+  /**
+   * Gives the caret to the editor a press landed in, before a menu opens over it. False when the
+   * press landed in no editor, on the blank of the lower tier, and no menu should open.
+   */
+  activate(target: EventTarget | null): boolean;
   inspect(): Inspection;
 }
 
@@ -196,7 +199,6 @@ export function createWorkspace(deps: WorkspaceDeps): Workspace {
     caretNote = null;
     tier.clear();
     if (doc.notes.length > 0) replaceText(writeAnnotated(doc), fileOffsetIn(doc, caret));
-    body.focus();
   }
 
   function fileText(): string {
@@ -259,7 +261,13 @@ export function createWorkspace(deps: WorkspaceDeps): Workspace {
       caretRect: () => editor().caretRect(),
       offsetAt: (x, y) => editor().offsetAt(x, y),
       setHighlights: (ranges, current) => editor().setHighlights(ranges, current),
-      suspend: () => editor().suspend(),
+      suspend() {
+        const held = editor();
+        const token = held.suspend();
+        // A note's sheet can be gone by the time a menu closes: its note was deleted, or the mode was left.
+        const resume = (): void => (held === body || held === editor() ? token.resume() : body.focus());
+        return { start: token.start, end: token.end, resume };
+      },
       info() {
         const { canUndo, canRedo, composing } = editor().info();
         return { ...body.info(), canUndo, canRedo, composing };
@@ -308,13 +316,15 @@ export function createWorkspace(deps: WorkspaceDeps): Workspace {
     },
 
     activate(pressed) {
-      if (editor().info().composing) return;
+      if (editor().info().composing) return true;
       const id = tier.noteOf(pressed);
+      if (id === null && pressed instanceof Node && notesEl.contains(pressed)) return false;
       if (id !== null && id !== editing) focusNote(id);
-      else if (id === null && editing !== null && pressed instanceof Node && textEl.contains(pressed)) {
+      else if (id === null && editing !== null) {
         body.focus();
         setEditing(null);
       }
+      return true;
     },
 
     inspect: () => ({

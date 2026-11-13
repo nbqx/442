@@ -49,8 +49,9 @@ export function createDocumentSession(sheet: TextSource, host: Host, onState: ()
       state.ref = opened.ref;
       state.eol = opened.doc.eol;
       state.encoding = opened.doc.encoding;
-      state.savedText = opened.doc.text;
       sheet.setText(opened.doc.text);
+      // A mode that shows notes writes the file in its own form. That form is what counts as saved, so opening a file marks nothing unsaved.
+      state.savedText = sheet.text();
       onState();
     },
     async save() {

@@ -158,6 +158,11 @@ export function createNotesTier(el: HTMLElement, events: TierEvents): NotesTier 
     events.resized();
   }).observe(el);
 
+  // A press on the blank between notes must not take focus from the editor that has the caret.
+  el.addEventListener("mousedown", (event) => {
+    if (noteOf(event.target) === null) event.preventDefault();
+  });
+
   el.addEventListener("focusin", (event) => {
     const id = noteOf(event.target);
     if (id !== null) events.focused(id);
