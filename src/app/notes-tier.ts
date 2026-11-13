@@ -64,11 +64,19 @@ const WHEEL_LINE_PX = 16;
 /** A note's width settles in two passes: placed by estimate, then by the mounted sheets' own extents. */
 const MAX_PASSES = 4;
 
+/** Writes a style or data value only when it differs, so a pass that moves nothing leaves the DOM alone. */
+function set<K extends string>(target: { [key in K]?: string }, key: K, value: string): void {
+  if (target[key] !== value) target[key] = value;
+}
+
 export function createNotesTier(el: HTMLElement, events: TierEvents): NotesTier {
   const doc = el.ownerDocument;
   const mounted = new Map<number, Mounted>();
   let showing = false;
   let again = false;
+  /** The tier's box in the viewport. Read once per size, so a pass reads no layout. */
+  let bounds: DOMRect | null = null;
+  let shownEm = 0;
 
   const make = (className: string): HTMLDivElement => {
     const element = doc.createElement("div");
@@ -109,16 +117,16 @@ export function createNotesTier(el: HTMLElement, events: TierEvents): NotesTier 
   function pass(view: TierView): boolean {
     const em = view.appearance.size;
     const pitch = em * view.appearance.linePitch;
-    const bounds = el.getBoundingClientRect();
+    const tier = (bounds ??= el.getBoundingClientRect());
     const [any] = mounted.values();
-    const perColumn = any?.sheet.info().charsPerLine ?? Math.floor((bounds.height - 2 * view.margin) / em);
+    const perColumn = any?.sheet.info().charsPerLine ?? Math.floor((tier.height - 2 * view.margin) / em);
     const boxes = view.notes.map((note) => ({
       id: note.id,
       column: note.column,
       width: mounted.get(note.id)?.width ?? estimatedWidth(note.text.length, perColumn, em, pitch),
     }));
     const placed = placeNotes(boxes, { column: em, gap: em * GAP_EM, floor: view.floor });
-    const wanted = notesInView(placed, bounds.width, AROUND_PX);
+    const wanted = notesInView(placed, tier.width, AROUND_PX);
     if (view.editing !== null) wanted.add(view.editing);
 
     for (const id of [...mounted.keys()]) if (!wanted.has(id)) remove(id);
@@ -135,14 +143,20 @@ export function createNotesTier(el: HTMLElement, events: TierEvents): NotesTier 
       entry.width = entry.sheet.info().blockExtent;
       if (entry.width !== boxes[i]?.width) moved = true;
       entry.placed = at;
-      entry.el.style.left = `${at.left - bounds.left}px`;
-      entry.el.style.width = `${entry.width}px`;
-      entry.el.dataset["current"] = String(note.id === view.current);
-      entry.number.textContent = String(note.number);
+      set(entry.el.style, "left", `${at.left - tier.left}px`);
+      set(entry.el.style, "width", `${entry.width}px`);
+      set(entry.el.dataset, "current", String(note.id === view.current));
+      if (entry.number.textContent !== String(note.number)) entry.number.textContent = String(note.number);
     });
-    el.style.setProperty("--note-em", `${em}px`);
+    if (em !== shownEm) el.style.setProperty("--note-em", `${em}px`);
+    shownEm = em;
     return moved;
   }
+
+  new ResizeObserver(() => {
+    bounds = null;
+    events.resized();
+  }).observe(el);
 
   el.addEventListener("focusin", (event) => {
     const id = noteOf(event.target);

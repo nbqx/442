@@ -29,7 +29,7 @@ describe("parseSettings", () => {
     expect(parseSettings({ appearance: { direction: "tbRl" } }).appearance.mode).toBe("tate");
     expect(parseSettings({ appearance: { direction: "lrTb" } }).appearance.mode).toBe("yoko");
     expect(parseSettings({ appearance: { mode: "nankuri", direction: "lrTb" } }).appearance.mode).toBe("nankuri");
-    for (const mode of ["yasuo", "tbRl", 2, null]) expect(parseSettings({ appearance: { mode } }).appearance.mode).toBe("yoko");
+    for (const mode of ["vertical", "tbRl", 2, null]) expect(parseSettings({ appearance: { mode } }).appearance.mode).toBe("yoko");
     expect("direction" in parseSettings({ appearance: { direction: "tbRl" } }).appearance).toBe(false);
   });
 

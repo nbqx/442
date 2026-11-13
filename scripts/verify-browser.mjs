@@ -1404,9 +1404,28 @@ try {
     check(three.every((b, i) => i === 0 || b.right <= three[i - 1].left - 14.4), "no two notes overlap", three);
     check(Math.abs(three[2].right - 7.2 - (studentBox.x + studentBox.width / 2)) < 0.6, "a note with room starts under its own string's column", [three[2], studentBox]);
     check((await marks()).labels.map((l) => l.text).join() === "1,2,3", "the numbers in the text match the notes", (await marks()).labels);
-    await select(TEXT.indexOf("どこで"));
+    await select(none + 1);
     await frames(3);
-    await shot("nankuri-three-notes");
+    const held = await noteBoxes();
+    check(held.map((b) => b.current).join() === "false,true,false", "with the caret inside the second annotated string, only its note is emphasised", held.map((b) => b.current));
+    await shotWithCaretShown("nankuri-three-notes");
+
+    await press("=", "meta");
+    await waitFor("window.__memoSheet.appearance().size === 20", "Mod+= sets the text larger in なんクリ");
+    await frames(3);
+    const larger = await noteBoxes();
+    check(larger.length === 3 && larger.every((b) => Math.abs(b.size - 16) < 0.01), "the notes follow the text's size at 80 %", larger.map((b) => b.size));
+    await press("0", "meta");
+    await waitFor("window.__memoSheet.appearance().size === 18", "Mod+0 returns to the standard size");
+    await frames(3);
+
+    await send("Emulation.setDeviceMetricsOverride", { width: WIDTH, height: 600, deviceScaleFactor: 2, mobile: false });
+    await frames(4);
+    const shortText = await rectOf("#sheet");
+    const shortNotes = await rectOf("#notes");
+    check(Math.abs(shortText.height - 420) < 0.5 && Math.abs(shortNotes.y - 420) < 0.5 && Math.abs(shortNotes.height - 180) < 0.5 && (await noteBoxes()).length === 3, "in a shorter window the tiers keep 70 % and 30 % and the notes are still shown", [shortText, shortNotes]);
+    await send("Emulation.setDeviceMetricsOverride", { width: WIDTH, height: HEIGHT, deviceScaleFactor: 2, mobile: false });
+    await frames(4);
 
     const beforeScroll = { notes: await noteBoxes(), string: (await rangeRects(student + 1, student + 2))[0] };
     await send("Input.dispatchMouseEvent", { type: "mouseWheel", x: 450, y: 200, deltaX: 0, deltaY: 150 });
@@ -1451,7 +1470,9 @@ try {
     const clicked = await inspect();
     check(clicked.editing === clicked.notes[1].id && (await focusInNote()) === clicked.notes[1].id, "a click on a note puts the caret in it", clicked.editing);
     const emphasisWhileEditing = await marks();
-    check(emphasisWhileEditing.lines.map((l) => l.emphasis).join() === "false,true,true,false".split(",").slice(0, emphasisWhileEditing.lines.length).join() || emphasisWhileEditing.lines.filter((l) => l.emphasis === "true").length >= 1, "the string of the note being edited is emphasised in the text", emphasisWhileEditing.lines);
+    const [noneNow] = await rangeRects(none, none + 2);
+    const strong = emphasisWhileEditing.lines.filter((l) => l.emphasis === "true");
+    check(strong.length === 1 && Math.abs(strong[0].y - noneNow.y) < 1 && (await evaluate(`document.querySelectorAll("#sheet .mms-highlight").length`)) === 1, "only the string of the note being edited is emphasised in the text", [strong, noneNow]);
     await typeText("まだ");
     await frames(3);
     await shotWithCaretShown("nankuri-editing-note");
@@ -1541,7 +1562,36 @@ try {
     const partial = await inspect();
     check((await sheet("text()")) === "猫と書いた。\n\n［注2］犬：いぬ" && partial.notes.length === 1 && (await fileText()) === "猫［注1］と書いた。\n\n［注2］犬：いぬ\n\n［注1］猫：ねこ", "opening a file in なんクリ parses it, and a note line with no marker stays in the text", [await sheet("text()"), await fileText()]);
 
+    {
+      const tail = TEXT.length - 2;
+      await evaluate(`window.__memoFile.open(${js(TEXT)})`);
+      await sheet("focus()");
+      await annotate(tail - 40, tail - 38, "末尾の一つ前の注。これも二列になる長さにしておく。");
+      await press("Enter");
+      await annotate(tail, tail + 2, "文末の語に付けた長い注釈。数列にわたるので、本文の左端を越えないよう右へ寄る。");
+      await sheet("scrollBy(1000)");
+      await frames(3);
+      const [lastString] = await rangeRects(tail + 1, tail + 2);
+      const ending = await noteBoxes();
+      const scrollEnd = await evaluate(`(() => { const s = document.querySelector("#sheet .mms-scroller"); return [s.scrollLeft, s.clientWidth - s.scrollWidth]; })()`);
+      check(scrollEnd[0] === scrollEnd[1] && lastString.x < 60, "the text is scrolled to its left end, where its last column is", [scrollEnd, lastString]);
+      check(ending.length >= 2 && ending.at(-1).left >= 7.5 && ending.at(-1).right > lastString.x + lastString.width, "a note on the text's last column does not pass the left end of the text: it is whole in the window and starts to the right of its column", [ending.at(-1), lastString]);
+      check(ending.at(-2).right > ending.at(-1).right && ending.at(-2).left - ending.at(-1).right >= 14.4 * 1.5 - 0.6, "the note before it keeps its gap, moved right when it has to", [ending.at(-2), ending.at(-1)]);
+      await press("Enter");
+    }
+
     await evaluate(`window.__memoFile.open("")`);
+    await press("k", "meta");
+    await waitFor(panelOpen, "Mod+K opens the panel in なんクリ");
+    await settle();
+    const modeFace = await rowCenter('.setting[data-id="mode"] .drop-face', "");
+    await click(modeFace.x, modeFace.y);
+    await waitFor(`document.querySelector('.setting[data-id="mode"] .drop').dataset.open === 'true'`, "the モード list opens");
+    const horizontal = await rowCenter('.setting[data-id="mode"] .drop-option', "横組");
+    await moveTo(horizontal.x, horizontal.y);
+    await sleep(350);
+    check((await inspect()).mode === "nankuri" && (await sheet("appearance()")).direction === "tbRl" && !(await evaluate("document.querySelector('#notes').hidden")), "pointing at 横組 from なんクリ previews nothing: only a click leaves the mode", await inspect());
+    await closeAll("Esc closes the panel without leaving なんクリ");
     await pickMode("横組");
     check((await sheet("appearance()")).direction === "lrTb" && (await evaluate("document.querySelector('#notes').hidden")), "横組 returns to one horizontal tier", null);
   }
