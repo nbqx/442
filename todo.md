@@ -95,3 +95,6 @@ layout + svgString + innerHTML の合計。約 450 字 3.7ms、約 5,400 字 40m
 - 全画面表示、書体(ファイルからの読み込み、日本語名)、縦中横の字間を本線にまとめた
 - ブラウザ版の dist に Tauri の窓 API が約 16kB 混じっている。ビルド時に外す(後で)
 - 実機確認(ユーザー): 全画面を抜けたあとキャレット位置は保たれる = OK。書体も一旦 OK。全画面で OS のメニューバーが隠れない = 要修正
+- ショートカットの実測(ユーザーが確認用ページで押した結果。UA にブラウザ名が無い WebKit = ターミナルアプリ内蔵のブラウザと見られる):
+  - 届かない: Cmd+N, Cmd+O, Cmd+F, Opt+Cmd+F, Cmd+=, Cmd+-, Cmd+0, Ctrl+Cmd+F, Shift+Cmd+Z
+  - 届く: Cmd+S, Shift+Cmd+S, Cmd+K, Cmd+Z, Cmd+A, Ctrl+A/E/N/P, Tab
