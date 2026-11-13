@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createBrowserFullscreen, createTauriFullscreen, type FullscreenWindow } from "../src/host/fullscreen";
+import { createBrowserFullscreen, createTauriFullscreen, type FullscreenShell } from "../src/host/fullscreen";
 
 function fakeDocument(refuse = false) {
   const events = new EventTarget();
@@ -45,38 +45,51 @@ describe("createBrowserFullscreen", () => {
   });
 });
 
-function fakeWindow() {
+function fakeShell() {
   let full = false;
-  let resized: () => void = () => undefined;
-  const win: FullscreenWindow & { systemSets(on: boolean): Promise<void> } = {
-    isFullscreen: async () => full,
-    setFullscreen: async (on) => {
-      full = on;
-      resized();
+  const handlers = new Set<(on: boolean) => void>();
+  const calls: boolean[] = [];
+  const shell: FullscreenShell & { calls: boolean[]; refuse: boolean } = {
+    calls,
+    refuse: false,
+    isOn: async () => full,
+    set: async (on) => {
+      calls.push(on);
+      if (shell.refuse) throw new Error("refused");
+      if (full !== on) {
+        full = on;
+        for (const handler of handlers) handler(on);
+      }
+      return full;
     },
-    onResized: async (handler) => ((resized = handler), () => undefined),
-    systemSets: async (on) => {
-      full = on;
-      resized();
-    },
+    onChange: async (handler) => (handlers.add(handler), () => handlers.delete(handler)),
   };
-  return win;
+  return shell;
 }
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe("createTauriFullscreen", () => {
-  it("starts windowed, reports a change the app asked for, and one the system made", async () => {
-    const win = fakeWindow();
-    const control = createTauriFullscreen(win);
+  it("follows the shell's state, whichever control asked for the change", async () => {
+    const shell = fakeShell();
+    const menu = createTauriFullscreen(shell);
+    const other = createTauriFullscreen(shell);
     const seen: boolean[] = [];
-    control.onChange((on) => seen.push(on));
+    menu.onChange((on) => seen.push(on));
     await settle();
-    expect(control.isOn()).toBe(false);
-    await control.set(true);
-    expect(control.isOn()).toBe(true);
-    await win.systemSets(false);
-    await settle();
-    expect(control.isOn()).toBe(false);
+    expect(menu.isOn()).toBe(false);
+    await other.set(true);
+    expect(menu.isOn()).toBe(true);
+    await menu.set(false);
+    expect(other.isOn()).toBe(false);
     expect(seen).toEqual([true, false]);
+  });
+
+  it("resolves and keeps the last state when the shell refuses", async () => {
+    const shell = fakeShell();
+    const control = createTauriFullscreen(shell);
+    await settle();
+    shell.refuse = true;
+    await expect(control.set(true)).resolves.toBeUndefined();
+    expect(control.isOn()).toBe(false);
   });
 });

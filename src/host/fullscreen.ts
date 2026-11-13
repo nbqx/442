@@ -1,4 +1,5 @@
-import { getCurrentWindow } from "@tauri-apps/api/window";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import type { FullscreenControl } from "./types";
 
 type Listener = (on: boolean) => void;
@@ -31,33 +32,45 @@ export function createBrowserFullscreen(doc: FullscreenDocument = document): Ful
   };
 }
 
-/** The part of Tauri's window that full screen needs. */
-export interface FullscreenWindow {
-  isFullscreen(): Promise<boolean>;
-  setFullscreen(on: boolean): Promise<void>;
-  onResized(handler: () => void): Promise<() => void>;
+/** The shell's full screen: its commands and the event it sends whenever the state changes. */
+export interface FullscreenShell {
+  isOn(): Promise<boolean>;
+  set(on: boolean): Promise<boolean>;
+  onChange(handler: (on: boolean) => void): Promise<() => void>;
 }
 
-/**
- * Tauri answers asynchronously, so the answer is held as last read. Every resize reads it again,
- * which is how the system's own ways in and out reach the app.
- */
-export function createTauriFullscreen(win: FullscreenWindow = getCurrentWindow()): FullscreenControl {
+function parseState(value: unknown): boolean {
+  if (typeof value === "boolean") return value;
+  throw new Error(`unexpected full screen state from the shell: ${JSON.stringify(value)}`);
+}
+
+export const FULLSCREEN_CHANGED = "fullscreen-changed";
+
+export const tauriFullscreenShell: FullscreenShell = {
+  isOn: async () => parseState(await invoke("is_sheet_fullscreen")),
+  set: async (on) => parseState(await invoke("set_sheet_fullscreen", { on })),
+  onChange: (handler) => listen(FULLSCREEN_CHANGED, (event) => handler(parseState(event.payload))),
+};
+
+/** The shell owns the state and announces every change, so every control in the page agrees. */
+export function createTauriFullscreen(shell: FullscreenShell = tauriFullscreenShell): FullscreenControl {
   let on = false;
   const listeners = new Set<Listener>();
-  const read = async (): Promise<void> => {
-    const now = await win.isFullscreen();
+  const take = (now: boolean): void => {
     if (now === on) return;
     on = now;
     for (const listener of [...listeners]) listener(on);
   };
-  void win.onResized(() => void read().catch(() => undefined)).catch(() => undefined);
-  void read().catch(() => undefined);
+  void shell.onChange(take).catch(() => undefined);
+  void shell.isOn().then(take, () => undefined);
   return {
     isOn: () => on,
     async set(next) {
-      await win.setFullscreen(next);
-      await read();
+      try {
+        take(await shell.set(next));
+      } catch {
+        // The shell refused: the state stays what it last announced.
+      }
     },
     onChange(listener) {
       listeners.add(listener);
