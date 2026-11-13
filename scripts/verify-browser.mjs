@@ -771,13 +771,13 @@ try {
     await sheet(`setText(${js(MIXED)})`);
     await frames(3);
 
-    const modest = { latin: await latinRuns(), japanese: await japaneseRuns(), span: await caretSpan(MIXED.indexOf("Hototogisu"), MIXED.indexOf("Hototogisu") + 10), sink: await evaluate("getComputedStyle(document.querySelector('.mms-sink')).fontSize") };
+    const modest = { latin: await latinRuns(), japanese: await japaneseRuns(), span: await caretSpan(MIXED.indexOf("Hototogisu"), MIXED.indexOf("Hototogisu") + 10), sink: await evaluate("(Math.round(document.querySelector('.mms-sink').getBoundingClientRect().width) + 'px')") };
     await shot("mixed-modest");
     await openPanel();
     await pick("latinSizing", "高さをそろえる");
     await closeAll("Esc closes the panel after choosing 高さをそろえる");
     await frames(3);
-    const match = { latin: await latinRuns(), japanese: await japaneseRuns(), span: await caretSpan(MIXED.indexOf("Hototogisu"), MIXED.indexOf("Hototogisu") + 10), sink: await evaluate("getComputedStyle(document.querySelector('.mms-sink')).fontSize") };
+    const match = { latin: await latinRuns(), japanese: await japaneseRuns(), span: await caretSpan(MIXED.indexOf("Hototogisu"), MIXED.indexOf("Hototogisu") + 10), sink: await evaluate("(Math.round(document.querySelector('.mms-sink').getBoundingClientRect().width) + 'px')") };
     await shot("mixed-match");
     const ratio = (match.latin[0]?.size ?? 0) / (modest.latin[0]?.size ?? 1);
     check(Math.abs(ratio - 1 / 0.9) < 0.01, "高さをそろえる sets the Latin glyphs one ninth larger than 控えめ", { modest: modest.latin[0], match: match.latin[0], ratio });

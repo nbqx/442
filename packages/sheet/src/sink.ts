@@ -90,7 +90,7 @@ export function createSink(parent: HTMLElement, signal: AbortSignal): Sink {
       return doc.activeElement === element;
     },
     moveTo(at, em) {
-      element.style.fontSize = `${em}px`;
+      element.style.setProperty("--mms-sink-em", `${em}px`);
       element.style.left = `${at.x}px`;
       element.style.top = `${at.y}px`;
     },

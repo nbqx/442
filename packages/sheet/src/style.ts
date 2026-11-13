@@ -53,7 +53,10 @@ const CSS = `
 .${CLASS.caret}[data-look="blinking"][data-beat="b"]{animation:mms-blink-b 1.06s steps(1) infinite}
 @keyframes mms-blink-a{0%{opacity:1}50%{opacity:0}}
 @keyframes mms-blink-b{0%{opacity:1}50%{opacity:0}}
-.${CLASS.sink}{position:absolute;box-sizing:content-box;width:1em;height:1em;margin:0;padding:0;border:0;outline:0;resize:none;overflow:hidden;opacity:0;background:transparent;color:transparent;caret-color:transparent;font-family:inherit;line-height:1;white-space:pre;pointer-events:none}
+/* The sink's text has no size. With a size, the textarea scrolls inside itself to its caret, and WebKit
+   places the IME window off by that scroll, far outside the window in a long document. Its 1px content
+   box sits at the bottom left of a 1 em box, where the IME window's corner goes. */
+.${CLASS.sink}{position:absolute;box-sizing:content-box;width:1px;height:1px;margin:0;padding:calc(var(--mms-sink-em,1em) - 1px) calc(var(--mms-sink-em,1em) - 1px) 0 0;border:0;outline:0;resize:none;overflow:hidden;opacity:0;background:transparent;color:transparent;caret-color:transparent;font-family:inherit;font-size:0;line-height:0;white-space:pre;pointer-events:none}
 .${CLASS.sink}::selection{background:transparent;color:transparent}
 .${CLASS.root}[data-direction="tbRl"] .${CLASS.sink}{writing-mode:vertical-rl}
 `;
