@@ -160,7 +160,8 @@ A second spike measures the details this rests on: which textarea style causes t
 
 - A right click or Ctrl+click opens a small neo-brutalist panel at the pointer: monochrome only, white tiles with 2.5 px black borders and hard black offset shadows, heavy Gothic labels. One tile per setting, four per row, about 112 px wide.
 - A continuous setting (size, line gap, line length) shows its current value as a large number over a bar with a square thumb. Dragging anywhere on the tile, sideways or up and down, changes it. Shift is fine control and the scroll wheel works. The held tile inverts to black and sinks by its shadow.
-- A pick (alignment, direction, typeface, kinsoku, punctuation) shows small square buttons, the chosen one black and pressed.
+- A pick with four options or fewer (alignment, direction, kinsoku, punctuation) shows small square buttons, the chosen one black and pressed.
+- A pick with more than four options (typeface, which lists the installed fonts) is a dropdown list in the same style: a bordered face with a ▼ that opens a scrolling list below the tile. Pointing at a row previews it on the sheet, a click commits, and leaving the list or closing it restores the committed choice.
 - The sheet is laid out again every frame while a value changes, the shown value eases toward the target, and it settles on a round value on release.
 - Esc closes the panel in one press from any state.
 - The quiet white sheet and the loud panel are a deliberate contrast. The panel is never on screen while writing.
