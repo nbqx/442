@@ -14,7 +14,7 @@ import { ALL_BLOCKS, hitTest, lineBoxes, move } from "./geometry";
 import type { MountOptions, SheetChange, SheetEdit, SheetHandle, SuspendToken } from "./handle";
 import { EMPTY_HISTORY, nextRedo, nextUndo, reduceHistory, type History, type HistoryEntry } from "./history";
 import { IME_KEY_CODE, actionForKey, type KeyAction, type Platform } from "./keys";
-import { LayoutStore, isFresh, paragraphsIn, posOfOffset, type DocLayout } from "./layout-store";
+import { LayoutStore, isFresh, normalLead, paragraphsIn, posOfOffset, sameLead, type DocLayout, type Lead } from "./layout-store";
 import type { SideMark } from "./marks";
 import { createPainter, type CaretLook, type View } from "./paint";
 import { attachPointer } from "./pointer";
@@ -58,6 +58,8 @@ interface EditorState {
   readonly viewport: Viewport;
   readonly fontEpoch: number;
   readonly doc: DocLayout;
+  /** doc is laid out for it once commit() has run. */
+  readonly lead: Lead | null;
   readonly highlights: { readonly ranges: readonly TextRange[]; readonly current: number | null };
   readonly marks: readonly SideMark[];
   readonly suspended: Suspension | null;
@@ -150,6 +152,7 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
   sink.reset(entering(options.text));
   const firstSnapshot = sink.read();
   const firstViewport = readViewport();
+  const firstLead = normalLead(options.lead);
   let state: EditorState = {
     snapshot: firstSnapshot,
     history: EMPTY_HISTORY,
@@ -158,7 +161,8 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
     appearance: { applied: options.appearance, requested: options.appearance },
     viewport: firstViewport,
     fontEpoch: fonts.epoch(),
-    doc: store.place(firstSnapshot.text, resolve(options.appearance, firstViewport, fonts.epoch())),
+    doc: store.place(firstSnapshot.text, resolve(options.appearance, firstViewport, fonts.epoch()), "all", firstLead),
+    lead: firstLead,
     highlights: { ranges: [], current: null },
     marks: [],
     suspended: null,
@@ -283,7 +287,7 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
    */
   function placeAroundView(text: string, resolved: ResolvedLayout): { doc: DocLayout; shift: number } {
     const before = state.doc;
-    if (before.resolved.key.direction !== resolved.key.direction) return { doc: store.place(text, resolved), shift: 0 };
+    if (before.resolved.key.direction !== resolved.key.direction) return { doc: store.place(text, resolved, "all", state.lead), shift: 0 };
     const oldFrame = frame();
     const anchor = paragraphsIn(before, painter.blocksInView(oldFrame, 0)).first;
     const shown = painter.blocksInView(oldFrame, 0);
@@ -292,13 +296,13 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
       for (let i = range.first; i <= range.last; i++) needed.add(i);
     };
     addAll(paragraphsIn(before, shown));
-    let doc = store.place(text, resolved, (i) => needed.has(i));
+    let doc = store.place(text, resolved, (i) => needed.has(i), state.lead);
     for (let round = 0; round < MAX_PLACE_ROUNDS; round++) {
       const moved = (doc.paragraphs[anchor]?.blockStart ?? 0) - (before.paragraphs[anchor]?.blockStart ?? 0);
       const range = paragraphsIn(doc, { from: shown.from + moved, to: shown.to + moved });
       if (doc.paragraphs.slice(range.first, range.last + 1).every((p) => isFresh(doc, p))) break;
       addAll(range);
-      doc = store.place(text, resolved, (i) => needed.has(i));
+      doc = store.place(text, resolved, (i) => needed.has(i), state.lead);
     }
     return { doc, shift: anchorShift(before, doc, anchor) };
   }
@@ -336,7 +340,7 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
   /** Geometry that can reach any paragraph, such as a motion, needs every paragraph laid out for the key. */
   function completeLayout(): void {
     if (state.doc.stale === 0) return;
-    state = { ...state, doc: store.place(state.snapshot.text, state.doc.resolved) };
+    state = { ...state, doc: store.place(state.snapshot.text, state.doc.resolved, "all", state.doc.lead) };
     scheduleRefine(0);
   }
 
@@ -346,11 +350,12 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
     const textChanged = now.text !== state.snapshot.text;
     const selectionChanged = !sameSelection(now.selection, state.snapshot.selection);
     const layoutChanged = resolved.hash !== state.doc.resolved.hash;
-    const placed = textChanged
-      ? { doc: store.place(now.text, resolved), shift: 0 }
-      : layoutChanged
-        ? placeAroundView(now.text, resolved)
-        : { doc: state.doc, shift: 0 };
+    const placed =
+      textChanged || state.lead !== state.doc.lead
+        ? { doc: store.place(now.text, resolved, "all", state.lead), shift: 0 }
+        : layoutChanged
+          ? placeAroundView(now.text, resolved)
+          : { doc: state.doc, shift: 0 };
     state = { ...state, snapshot: now, doc: placed.doc };
     reportEdits();
     if (textChanged || layoutChanged) scheduleRefine(REFINE_DELAY_MS);
@@ -677,6 +682,13 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
     setMarks(marks) {
       state = { ...state, marks };
       redraw();
+    },
+
+    setLead(lead) {
+      const next = normalLead(lead);
+      if (sameLead(next, state.lead)) return;
+      state = { ...state, lead: next };
+      sync();
     },
 
     rangeRects(target) {

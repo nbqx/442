@@ -1033,6 +1033,107 @@ try {
   }
 
   {
+    const NOTE_EM = 14;
+    const NOTE_PITCH = NOTE_EM * 1.9;
+    const TOP = 100 + 2 * NOTE_EM;
+    const HEAD = { text: "【夢の状況】", weight: 600 };
+    await evaluate(`(() => {
+      const box = document.createElement("div");
+      box.id = "led";
+      box.style.cssText = "position:fixed;left:300px;top:100px;width:200px;height:300px;z-index:5";
+      document.body.appendChild(box);
+      window.led = sheetApi.mount(box, { text: "ああ", appearance: { ...sheetApi.DEFAULT_APPEARANCE, direction: "tbRl", size: ${NOTE_EM}, maxColumnEm: null }, fit: "content", paragraphs: "one", lead: ${js(HEAD)} });
+      window.led.focus();
+      window.ledEdits = [];
+      window.led.onEdit((edit) => window.ledEdits.push(edit));
+    })()`);
+    await frames();
+    const ledState = () => evaluate(`(() => {
+      const box = document.getElementById("led");
+      const caret = box.querySelector(".mms-caret").getBoundingClientRect();
+      const s = led.selection();
+      const rects = [...box.querySelectorAll(".mms-selection")].map((el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; });
+      const under = [...box.querySelectorAll(".mms-composition")].map((el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; });
+      const weights = [...box.querySelectorAll("tspan[font-weight]")].map((el) => [el.getAttribute("font-weight"), el.textContent]);
+      return { text: led.text(), anchor: s.anchor, head: s.head, caret: { x: caret.x, y: caret.y, w: caret.width, h: caret.height }, rects, under, weights, info: led.info() };
+    })()`);
+    const ledSelect = (start, end = start) => evaluate(`led.select(sheetApi.range(${start}, ${end}))`);
+
+    await ledSelect(0);
+    const start = await ledState();
+    check(start.text === "ああ" && start.head === 0, "a lead is not part of text(), and the caret can stand at 0", start);
+    check(start.caret.y > TOP + 4.5 * NOTE_EM && start.caret.y < TOP + 6.5 * NOTE_EM, "offset 0 is drawn right after the lead's six characters, down the same column", [start.caret, TOP]);
+    const ledCaret = await evaluate("led.caretRect()");
+    check(near(ledCaret.x, start.caret.x, 0.01) && near(ledCaret.y, start.caret.y, 0.01) && near(ledCaret.height, start.caret.h, 0.01), "caretRect() with a lead is the drawn caret's box", [ledCaret, start.caret]);
+    check(js(start.weights) === js([["600", "【夢の状況】"], ["normal", "ああ"]]), "the lead's glyphs are set at weight 600 and the text's at the normal weight", start.weights);
+    const columnX = start.caret.x + start.caret.w / 2;
+    const onLead = await evaluate(`[led.offsetAt(${columnX}, ${TOP + NOTE_EM / 2}), led.offsetAt(${columnX}, ${TOP + 3 * NOTE_EM}), led.offsetAt(${columnX}, ${start.caret.y + NOTE_EM * 0.6})]`);
+    check(js(onLead) === js([0, 0, 1]), "offsetAt() on the lead's glyphs gives 0, and past the lead it hits the text's own characters", onLead);
+    await ledSelect(2);
+    await click({ x: columnX, y: TOP + NOTE_EM });
+    const clicked = await ledState();
+    check(clicked.head === 0 && clicked.anchor === 0 && clicked.text === "ああ", "a click on the lead puts the caret at the text's start and selects nothing of the lead", clicked);
+
+    await press("Backspace");
+    await press("ArrowUp");
+    const stopped = await ledState();
+    check(stopped.text === "ああ" && stopped.head === 0 && (await evaluate("ledEdits.length")) === 0, "Backspace and ArrowUp at offset 0 do not reach into the lead", stopped);
+    await press("ArrowDown", "shift");
+    await press("ArrowDown", "shift");
+    const extended = await ledState();
+    check(extended.anchor === 0 && extended.head === 2 && extended.rects.length === 1 && near(extended.rects[0].y, start.caret.y, 1) && near(extended.rects[0].h, 2 * NOTE_EM, 1), "a selection from 0 is painted from the end of the lead, not over it", extended);
+    await press("a", "meta");
+    const all = await ledState();
+    check(all.anchor === 0 && all.head === 2 && near(all.rects[0].y, start.caret.y, 1), "select all selects the text only", all);
+
+    await ledSelect(0);
+    await typeCharacter("x");
+    const typed = await ledState();
+    check(typed.text === "xああ" && typed.head === 1, "typing at 0 inserts after the lead", typed);
+    await evaluate("led.undo()");
+    const undone = await ledState();
+    check(undone.text === "ああ" && !undone.info.canUndo, "undo removes the typed character and leaves the lead, which has no undo entry", undone);
+
+    await ledSelect(0);
+    const beforeIme = await ledState();
+    await send("Input.imeSetComposition", { text: "ゆめ", selectionStart: 2, selectionEnd: 2 });
+    const composing = await ledState();
+    check(composing.info.composing && composing.under.length === 1 && near(composing.under[0].y, beforeIme.caret.y, 1.5) && near(composing.under[0].h, 2 * NOTE_EM, 2), "a composition at 0 is underlined from the end of the lead, not over it", [composing.under, beforeIme.caret]);
+    await send("Input.insertText", { text: "夢" });
+    await sleep(50);
+    check((await ledState()).text === "夢ああ", "the composition commits after the lead", (await ledState()).text);
+
+    const editsBefore = await evaluate("ledEdits.length");
+    const undoBefore = (await ledState()).info.canUndo;
+    await evaluate(`led.setLead({ text: "【夢】", weight: 600 })`);
+    await frames();
+    const followed = await ledState();
+    check(followed.text === "夢ああ" && followed.head === 1 && followed.caret.y < start.caret.y, "setLead() changes the lead in place: the text and selection stay, and the caret moves with the shorter lead", [followed, start.caret]);
+    await evaluate("led.undo()");
+    const afterUndo = await ledState();
+    check((await evaluate("ledEdits.length")) === editsBefore + 1 && undoBefore && afterUndo.text === "ああ" && afterUndo.weights[0][1] === "【夢】", "setLead() reports no edit and adds no undo entry: the next undo takes back the composition, and the lead stays", afterUndo);
+    const paints = await evaluate(`(() => { window.ledPaints = 0; led.onPaint(() => { window.ledPaints += 1; }); led.setLead({ text: "【夢】", weight: 600 }); return window.ledPaints; })()`);
+    check(paints === 0, "an equal lead is a no-op and draws nothing", paints);
+
+    await evaluate(`led.setLead({ text: "【" + "長".repeat(30) + "】", weight: 600 })`);
+    await frames();
+    const wrapped = await ledState();
+    const perColumn = wrapped.info.charsPerLine;
+    check(wrapped.info.blockExtent >= NOTE_PITCH + NOTE_EM - 0.01 && wrapped.caret.x < start.caret.x - NOTE_PITCH / 2, "a lead longer than a column wraps, and the text starts in a later column", [wrapped.info.blockExtent, perColumn, wrapped.caret]);
+
+    await evaluate(`led.setText(""); led.setLead(${js(HEAD)})`);
+    await frames();
+    const empty = await ledState();
+    check(empty.text === "" && near(empty.caret.y, start.caret.y, 0.6), "an empty text with a lead has its caret right after the lead", [empty.caret, start.caret]);
+
+    await evaluate("led.setLead(null)");
+    await frames();
+    const plain = await ledState();
+    check(plain.caret.y < TOP + NOTE_EM / 2 && plain.weights.every(([weight]) => weight === "normal"),"setLead(null) removes the lead and the caret is at the column's top again", plain);
+    await evaluate(`led.destroy(); document.getElementById("led").remove(); sheet.focus()`);
+  }
+
+  {
     await evaluate("sheet.destroy(); sheet.destroy()");
     const left = await evaluate(`[document.querySelectorAll("[class^='mms-']").length, document.querySelectorAll("style[data-memo-sheet]").length]`);
     check(js(left) === js([0, 0]), "destroy() removes every element and the stylesheet, and a second call does nothing", left);

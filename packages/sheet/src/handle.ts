@@ -2,6 +2,7 @@ import type { Appearance } from "./appearance";
 import type { LatinSource } from "./latin";
 import { mountSheet } from "./editor";
 import type { Fit } from "./frame";
+import type { Lead } from "./layout-store";
 import type { SideMark } from "./marks";
 import type { EditorSelection, Offset, TextRange } from "./text";
 
@@ -15,6 +16,8 @@ export interface MountOptions {
    * nothing on Enter, which is the host's key. Default "many".
    */
   readonly paragraphs?: "many" | "one";
+  /** Display-only text in front of the first paragraph. Default none. See setLead. */
+  readonly lead?: Lead | null;
 }
 
 /**
@@ -98,6 +101,13 @@ export interface SheetHandle {
   setHighlights(ranges: readonly TextRange[], current?: number): void;
   /** Lines and labels drawn beside ranges, in the gap between lines. They take no space in the text. */
   setMarks(marks: readonly SideMark[]): void;
+  /**
+   * Sets text in front of the first paragraph, laid out and wrapped with it, as a heading run into the
+   * text. It is not part of text(): offsets, the caret, selection, edits, undo and the sink never reach
+   * it, and offset 0 sits right after it. Newlines in it are dropped. null, or no text, is none. An
+   * equal value is a no-op.
+   */
+  setLead(lead: Lead | null): void;
   /**
    * The line boxes of a range in viewport (client) coordinates, one per visual line, as the sheet
    * last drew them: it reads no layout, so many ranges cost little. An empty range gives one box of
