@@ -7,11 +7,12 @@ use tauri::plugin::TauriPlugin;
 use tauri::{AppHandle, Manager, Runtime, State};
 
 use crate::files::{FileEntry, FileError, FileTable};
+use crate::fonts::{self, FaceFile, Family, Reach};
 
 const PREFIX: &str = "MEMO_SELFTEST";
 const DEADLINE: Duration = Duration::from_secs(150);
 const PROBE_DUMP_AFTER: Duration = Duration::from_secs(15);
-const COMMANDS: &[&str] = &["selftest_report", "selftest_finish", "selftest_register_temp"];
+const COMMANDS: &[&str] = &["selftest_report", "selftest_finish", "selftest_register_temp", "selftest_font_sources", "selftest_font_bytes"];
 
 pub fn enabled() -> bool {
   std::env::var("MEMO_SELFTEST").as_deref() == Ok("1")
@@ -138,3 +139,64 @@ pub fn selftest_register_temp(table: State<'_, FileTable>) -> Result<FileEntry, 
   table.register(path).map_err(|e: FileError| e.to_string())
 }
 
+/// Every offered family with the file behind it, including those drawn by name, so the self-test
+/// can compare the rule in `fonts::reach_of` with what the page can draw.
+fn font_sources() -> &'static [Family] {
+  static SOURCES: std::sync::OnceLock<Vec<Family>> = std::sync::OnceLock::new();
+  SOURCES.get_or_init(|| fonts::families(&fonts::system_fonts()))
+}
+
+fn place_of(path: &std::path::Path) -> &'static str {
+  let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default();
+  if path.starts_with("/System/Library/Fonts") {
+    "system"
+  } else if path.starts_with("/System/Library/AssetsV2") {
+    "asset"
+  } else if path.starts_with("/Library/Fonts") {
+    "library"
+  } else if path.starts_with(home.join("Library/Fonts")) {
+    "user"
+  } else {
+    "other"
+  }
+}
+
+#[tauri::command]
+pub async fn selftest_font_sources() -> Result<serde_json::Value, String> {
+  refuse_unless_enabled()?;
+  tauri::async_runtime::spawn_blocking(|| {
+    let rows: Vec<serde_json::Value> = font_sources()
+      .iter()
+      .enumerate()
+      .map(|(row, f)| {
+        let size = std::fs::metadata(&f.file.path).map(|m| m.len()).unwrap_or(0);
+        let ext = f.file.path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+        serde_json::json!({
+          "row": row, "family": f.family, "label": f.label, "place": place_of(&f.file.path), "byName": f.reach == Reach::ByName,
+          "ext": ext, "index": f.file.index, "fileBytes": size,
+        })
+      })
+      .collect();
+    serde_json::Value::Array(rows)
+  })
+  .await
+  .map_err(|e| e.to_string())
+}
+
+/// The bytes of any listed family's file, whole or one face cut out, for the experiment only.
+#[tauri::command]
+pub async fn selftest_font_bytes(row: usize, whole_file: bool, index: Option<u32>) -> Result<tauri::ipc::Response, String> {
+  refuse_unless_enabled()?;
+  tauri::async_runtime::spawn_blocking(move || {
+    let family = font_sources().get(row).ok_or("no such row")?;
+    if whole_file {
+      std::fs::read(&family.file.path).map_err(|e| e.to_string())
+    } else {
+      let face = FaceFile { path: family.file.path.clone(), index: index.unwrap_or(family.file.index) };
+      fonts::read_face(&face, fonts::MAX_FACE_BYTES).map_err(|e| e.to_string())
+    }
+  })
+  .await
+  .map_err(|e| e.to_string())?
+  .map(tauri::ipc::Response::new)
+}

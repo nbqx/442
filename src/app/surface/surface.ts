@@ -180,7 +180,7 @@ export function createSurface(deps: SurfaceDeps): SurfaceControl {
       }
     } else if (state.kind === "panel") {
       const info = sheet.info();
-      panel.sync({ effective: { size: info.effectiveSize, chars: info.charsPerLine, reduced: info.reduced, latin: info.latin }, shown: motionAppearance(), committed: committed(), row: state.row, held: state.drag?.row ?? null, drop: dropView(state) });
+      panel.sync({ effective: { size: info.effectiveSize, chars: info.charsPerLine, reduced: info.reduced, latin: info.latin }, shown: motionAppearance(), committed: committed(), row: state.row, held: state.drag?.row ?? null, drop: dropView(state), labelOf: app.host.fonts.labelOf });
     } else if (state.kind === "prompt") {
       promptStatus.textContent = state.message;
     }

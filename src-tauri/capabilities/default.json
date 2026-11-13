@@ -8,6 +8,7 @@
     "allow-pick-save",
     "allow-read-file",
     "allow-write-file-atomic",
-    "allow-list-font-families"
+    "allow-list-fonts",
+    "allow-read-font-face"
   ]
 }

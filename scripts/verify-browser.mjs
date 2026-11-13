@@ -595,7 +595,7 @@ try {
     const tones = await evaluate(`(() => { const c = (s) => getComputedStyle(document.querySelector(s)).color; return [c(".setting-name"), c(".setting-value"), c(".drop-face"), c(".menu-root .menu-row .menu-label")]; })()`);
     check(new Set(tones).size === 1, "a setting name, a setting value, a dropdown face and a menu row share one tone", tones);
     const face = await evaluate(`(() => { const f = document.querySelector('.setting[data-id="type"] .drop-face'); return { text: f.textContent, fits: f.scrollWidth <= f.clientWidth }; })()`);
-    check(face.text === "Hiragino Mincho ProN" && face.fits, "the typeface face shows the family name in full", face);
+    check(face.text === "ヒラギノ明朝 ProN" && face.fits, "the 書体 box shows the default Mincho by its Japanese name, in full", face);
     check(await focusIn(".panel"), "the panel takes keyboard focus");
     await shot("panel");
 
@@ -706,8 +706,19 @@ try {
     await waitFor(`document.querySelectorAll('.setting[data-id="type"] .drop-option').length > 0`, "the typeface list fills from the font catalog");
     check(await evaluate(`document.activeElement === document.querySelector('.setting[data-id="type"] .drop-filter')`), "the typeface list puts a filter input at its top and focuses it");
     await shot("panel-typeface");
-    await typeText("Hiragino");
-    await waitFor(`[...document.querySelectorAll('.setting[data-id="type"] .drop-option')].every((o) => o.textContent.includes("Hiragino"))`, "typing in the filter narrows the families");
+    const labels = await evaluate(`[...document.querySelectorAll('.setting[data-id="type"] .drop-option')].map((o) => o.textContent)`);
+    check(labels.includes("ヒラギノ明朝 ProN") && !labels.includes("Hiragino Mincho ProN"), "the typeface list shows Japanese names, not the names CSS is given", labels.slice(0, 6));
+    const listWidth = await evaluate(`(() => { const l = document.querySelector('.setting[data-id="type"] .drop-list'); const cut = [...l.querySelectorAll('.drop-option')].filter((o) => o.scrollWidth > o.clientWidth).map((o) => o.textContent); return { cut, width: l.getBoundingClientRect().width }; })()`);
+    check(listWidth.cut.length === 0, "no Japanese name in the typeface list is cut off", listWidth);
+    await typeText("ヒラギノ");
+    await waitFor(`(() => { const o = [...document.querySelectorAll('.setting[data-id="type"] .drop-option')].map((o) => o.textContent); return o.length > 0 && o.includes("ヒラギノ明朝 ProN") && o.every((t) => t.includes("ヒラギノ")); })()`, "typing a Japanese name in the filter narrows the families to it");
+    await shot("panel-typeface-japanese");
+    await press("Backspace");
+    await press("Backspace");
+    await press("Backspace");
+    await press("Backspace");
+    await typeText("hiragino mincho");
+    await waitFor(`[...document.querySelectorAll('.setting[data-id="type"] .drop-option')].map((o) => o.textContent).includes("ヒラギノ明朝 ProN")`, "typing the name CSS is given finds the same family by its Japanese name");
     await closeAll("Esc closes the typeface list and the panel");
   }
 
@@ -765,14 +776,20 @@ try {
     check(Math.abs((await sheet("info().latin.scale")) * 18 - (match.latin[0]?.size ?? 0)) < 0.01, "info() reports the scale the Latin glyphs are drawn at", await sheet("info().latin"));
 
     await openPanel();
-    await chooseFamily("type", "Kaku", "Hiragino Kaku Gothic ProN");
+    await chooseFamily("type", "Kaku", "ヒラギノ角ゴ ProN");
     await frames(3);
+    check((await stored())?.type?.japanese === "Hiragino Kaku Gothic ProN" && (await faceOf("type")).name === "ヒラギノ角ゴ ProN", "choosing ヒラギノ角ゴ ProN stores the name CSS is given and shows the Japanese one", [await stored(), await faceOf("type")]);
     const gothic = await faceOf("latinType");
     check(SANS_CANDIDATES.includes(gothic.name) && gothic.note === "自動", "switching the Japanese typeface to a Gothic pairs a sans candidate", gothic);
     check((await evaluate("window.__inked")) > 0, "a new Japanese typeface is measured: the ink counter sees the pairing");
     check((await latinRuns()).every((r) => r.family === gothic.name), `the Latin glyphs follow to ${gothic.name}`);
     await shot("panel-latin-gothic");
-    await chooseFamily("type", "Mincho", "Hiragino Mincho ProN");
+    await closeAll("Esc closes the panel before the reload");
+    await reload();
+    await openPanel();
+    check((await stored())?.type?.japanese === "Hiragino Kaku Gothic ProN" && !JSON.stringify(await stored()).includes("ヒラギノ"), "after a reload the stored typeface is still the drawing name, and no label is stored", await stored());
+    check((await faceOf("type")).name === "ヒラギノ角ゴ ProN", "after a reload the 書体 box shows the Japanese name", await faceOf("type"));
+    await chooseFamily("type", "Mincho", "ヒラギノ明朝 ProN");
 
     await chooseFamily("latinType", "Georgia", "Georgia");
     await frames(3);

@@ -34,6 +34,8 @@ export interface PanelSync {
   readonly row: number | null;
   readonly held: number | null;
   readonly drop: { readonly row: number; readonly highlighted: number | null; readonly options: readonly PickOption[]; readonly note: string } | null;
+  /** The name shown for a stored family. */
+  readonly labelOf: (family: string) => string;
 }
 
 export interface PanelView {
@@ -79,11 +81,11 @@ function autoText(setting: ContinuousSetting, value: number, effective: Effectiv
 }
 
 /** A face's pale note says the core chose the value: 自動, or 自動（代替） when the chosen family is not on this machine. */
-function faceText(setting: PickSetting, a: Appearance, effective: Effective): { readonly name: string; readonly note: string } {
-  if (setting.id === "type") return { name: a.type.japanese ?? "既定", note: "" };
+function faceText(setting: PickSetting, a: Appearance, effective: Effective, labelOf: (family: string) => string): { readonly name: string; readonly note: string } {
+  if (setting.id === "type") return { name: a.type.japanese === null ? "既定" : labelOf(a.type.japanese), note: "" };
   if (setting.id === "latinType") {
     const { family, source } = effective.latin;
-    const name = family ?? "和文と同じ";
+    const name = family === null ? "和文と同じ" : labelOf(family);
     return source === "chosen" ? { name, note: "" } : { name, note: source === "missing" ? "自動（代替）" : "自動" };
   }
   return { name: setting.options.find((o) => o.isCurrent(a))?.label ?? "", note: "" };
@@ -232,10 +234,10 @@ export function createPanelView(parent: HTMLElement, events: PanelEvents): Panel
           return;
         }
         if (setting.kind !== "pick" || row.kind !== "pick") return;
-        const face = faceText(setting, view.committed, view.effective);
+        const face = faceText(setting, view.committed, view.effective, view.labelOf);
         row.face.replaceChildren(face.name, ...(face.note === "" ? [] : [element("span", "setting-unit", face.note)]));
         const latin = view.committed.type.latin;
-        row.face.title = setting.id === "latinType" && view.effective.latin.source === "missing" && latin.kind === "family" ? `${latin.family} はこの環境にないため、自動で選んだ書体を使っています` : "";
+        row.face.title = setting.id === "latinType" && view.effective.latin.source === "missing" && latin.kind === "family" ? `${view.labelOf(latin.family)} はこの環境にないため、自動で選んだ書体を使っています` : "";
         const open = view.drop?.row === i ? view.drop : null;
         row.drop.dataset["open"] = String(open !== null);
         row.list.hidden = open === null;
