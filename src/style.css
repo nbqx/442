@@ -14,7 +14,7 @@ html, body { margin: 0; height: 100%; background: var(--paper); color: var(--ink
 .surface {
   position: fixed; z-index: 10; box-sizing: border-box; isolation: isolate;
   background: var(--paper); color: var(--tone); border: 1px solid var(--edge);
-  font-family: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans CJK JP", "Noto Sans JP", "Yu Gothic", YuGothic, Meiryo, sans-serif;
+  font-family: var(--memo-type);
   font-weight: 400; font-size: calc(var(--k) * 12px); line-height: calc(var(--k) * 18px);
   user-select: none; -webkit-user-select: none; touch-action: none; outline: none;
   animation: surface-pop 0.14s ease-out;

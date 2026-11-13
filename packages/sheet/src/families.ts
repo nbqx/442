@@ -1,5 +1,5 @@
 import { DEFAULT_FONTS } from "@non-standardworld/stone-engine.js";
-import type { FontClass } from "./appearance";
+import type { FontClass, TypeChoice } from "./appearance";
 
 export function quoted(family: string): string {
   return `"${family.replace(/["\\]/g, "\\$&")}"`;
@@ -17,4 +17,9 @@ export const FALLBACK: Readonly<Record<FontClass, { readonly japanese: string; r
 /** A CSS font-family list: the families named, in order, then the fallback list. */
 export function chain(leads: readonly (string | null)[], fallback: string): string {
   return [...leads.filter((f): f is string => f !== null).map(quoted), fallback].join(", ");
+}
+
+/** The CSS font-family list the sheet sets Japanese text in for a type choice: the chosen family, then its class's chain. */
+export function japaneseFamily(type: Pick<TypeChoice, "japanese" | "fallback">): string {
+  return chain([type.japanese], FALLBACK[type.fallback].japanese);
 }

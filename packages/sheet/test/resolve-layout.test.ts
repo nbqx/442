@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
-import { DEFAULT_APPEARANCE, MIN_EFFECTIVE_SIZE, type Appearance } from "../src/appearance";
+import { DEFAULT_APPEARANCE, MIN_EFFECTIVE_SIZE, type Appearance, type TypeChoice } from "../src/appearance";
 import { OWN_LATIN, type LatinPairing } from "../src/latin";
+import { japaneseFamily } from "../src/families";
 import { resolveLayout } from "../src/resolve-layout";
 
 const WIDE = { width: 2000, height: 2000 };
@@ -225,4 +226,16 @@ describe("preferring the line length", () => {
     const r = resolveLayout({ ...plainLrTb, direction, size: 18, maxInlineEm: 40, maxColumnEm: 40 }, viewport, 0, OWN_LATIN);
     expect(r).toMatchObject({ em: 18, chars: 30, reduced: { size: false, chars: true } });
   });
+});
+
+test("japaneseFamily is the Japanese family list stone is given, so another surface can set its text in the sheet's typeface", () => {
+  const types: readonly TypeChoice[] = [
+    DEFAULT_APPEARANCE.type,
+    { japanese: "Hiragino Mincho ProN", fallback: "serif", latin: { kind: "auto" } },
+    { japanese: null, fallback: "serif", latin: { kind: "auto" } },
+  ];
+  for (const type of types) {
+    const r = resolveLayout({ ...DEFAULT_APPEARANCE, type }, { width: 800, height: 800 }, 0, OWN_LATIN);
+    expect(r.key.options.fonts?.japanese?.family).toBe(japaneseFamily(type));
+  }
 });

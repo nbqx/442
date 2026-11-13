@@ -6,7 +6,7 @@ import {
   type TextAlign,
 } from "@non-standardworld/stone-engine.js";
 import { MIN_EFFECTIVE_SIZE, type Align, type Appearance, type Punctuation } from "./appearance";
-import { FALLBACK, chain } from "./families";
+import { FALLBACK, chain, japaneseFamily } from "./families";
 import { latinScale, type LatinPairing } from "./latin";
 import { WAOU_EM } from "./typeset";
 
@@ -79,7 +79,7 @@ function latinDescent(latinScale: number): number {
 function fontsOf(a: Appearance, latin: ResolvedLayout["latin"]): NonNullable<StoneOptions["fonts"]> {
   const fallback = FALLBACK[a.type.fallback];
   return {
-    japanese: { family: chain([a.type.japanese], fallback.japanese) },
+    japanese: { family: japaneseFamily(a.type) },
     latin: {
       family: chain([latin.pairing.family, a.type.japanese], fallback.latin),
       scale: latin.scale,

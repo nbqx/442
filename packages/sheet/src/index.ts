@@ -5,6 +5,7 @@ export type { Align, Appearance, FontClass, LatinChoice, LatinSizing, Punctuatio
 export { LATIN_CANDIDATES, autoLatin, latinClassOf, pairLatin } from "./latin";
 export type { AutoPairing, FaceProbe, GlyphHeights, LatinClass, LatinPairing, LatinSource, ScoredCandidate } from "./latin";
 export { canvasFaceProbe } from "./canvas-probe";
+export { japaneseFamily } from "./families";
 export { isSheetKey } from "./keys";
 export type { Platform } from "./keys";
 export type { KeyStroke } from "./motion-keys";

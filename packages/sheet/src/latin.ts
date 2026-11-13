@@ -1,5 +1,5 @@
 import type { LatinSizing, TypeChoice } from "./appearance";
-import { FALLBACK, chain, quoted } from "./families";
+import { japaneseFamily, quoted } from "./families";
 
 /** Heights of H and x above the baseline, as fractions of the font size. */
 export interface GlyphHeights {
@@ -86,7 +86,7 @@ export interface AutoPairing {
 }
 
 function ownLatin(type: TypeChoice): string {
-  return chain([type.japanese], FALLBACK[type.fallback].japanese);
+  return japaneseFamily(type);
 }
 
 export function autoLatin(type: TypeChoice, probe: FaceProbe): AutoPairing {

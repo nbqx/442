@@ -1159,6 +1159,55 @@ try {
   }
 
   {
+    const lead = (family) => /^"([^"]+)"/.exec(family)?.[1] ?? family.split(",")[0].trim();
+    const menuFamilies = () => evaluate(`(() => {
+      const f = (s) => { const el = document.querySelector(s); return el === null ? null : getComputedStyle(el).fontFamily; };
+      return { row: f(".menu-root .menu-row"), value: f(".setting-value"), face: f('.setting[data-id="type"] .drop-face'), option: f('.setting[data-id="type"] .drop-option'), prompt: f(".prompt-field") };
+    })()`);
+    const truncated = () => evaluate(`[...document.querySelectorAll(".setting-value, .drop-face")].filter((el) => el.scrollWidth > el.clientWidth + 0.5).map((el) => el.closest(".setting")?.dataset.id + " " + el.textContent)`);
+    await sheet(`setText(${js(MIXED)})`);
+    await openMenuAt(450, 200, "the menu opens to read its typeface");
+    const japanese = (await appearance()).type.japanese;
+    const inMenu = await menuFamilies();
+    check(lead(inMenu.row) === japanese, `a context menu row is set in the sheet's Japanese family, ${japanese}`, inMenu.row);
+    check(inMenu.row.includes("Noto Serif CJK JP") && !inMenu.row.includes("Palatino"), "the menu uses the sheet's fallback chain for that family, not the paired Latin face", inMenu.row);
+    await press("Escape");
+    await waitFor(allClosed, "Esc closes the menu");
+    await openPanel();
+    const inPanel = await menuFamilies();
+    check(lead(inPanel.value) === japanese && lead(inPanel.face) === japanese, "a panel value and a dropdown box are set in the sheet's Japanese family", inPanel);
+    check((await truncated()).length === 0, "no value or box in the panel is cut off in the editor's Mincho", await truncated());
+    await shot("panel-mincho");
+    const face = await rowCenter('.setting[data-id="type"] .drop-face', "");
+    await click(face.x, face.y);
+    await waitFor(`document.activeElement === document.querySelector('.setting[data-id="type"] .drop-filter')`, "the typeface list opens");
+    await typeText("Kaku");
+    await waitFor(`[...document.querySelectorAll('.setting[data-id="type"] .drop-option')].some((o) => o.textContent === "Hiragino Kaku Gothic ProN")`, "the filter offers Hiragino Kaku Gothic ProN");
+    const option = await rowCenter('.setting[data-id="type"] .drop-option', "Hiragino Kaku Gothic ProN");
+    await moveTo(option.x, option.y);
+    await waitFor(`window.__memoSheet.appearance().type.japanese === "Hiragino Kaku Gothic ProN"`, "pointing at Hiragino Kaku Gothic ProN previews it on the sheet");
+    const previewed = await menuFamilies();
+    check(lead(previewed.value) === "Hiragino Kaku Gothic ProN" && lead(previewed.option) === "Hiragino Kaku Gothic ProN", "the panel follows the previewed typeface with the sheet, and the list's rows stay in the panel's one typeface", previewed);
+    await press("Escape");
+    await waitFor(allClosed, "Esc closes the list and the panel and drops the preview");
+    check(lead((await menuFamilies()).value ?? "") === japanese || lead(await evaluate("getComputedStyle(document.querySelector('.setting-value')).fontFamily")) === japanese, "after Esc the panel is back in the committed family", await menuFamilies());
+    const singles = await evaluate(`["Toppan Bunkyu Mincho", "Shippori Mincho", "BIZ UDMincho", "Klee"].filter((f) => document.fonts.check('12px "' + f + '"') && (() => { const c = document.createElement("canvas").getContext("2d"); const w = (font) => { c.font = font; return c.measureText("永和Hamburg").width; }; return Math.abs(w('12px "' + f + '", monospace') - w("12px monospace")) > 0.5; })())`);
+    console.log(`note  installed families tried for a single weight: ${singles.join(", ") || "none"}`);
+    if (singles.length > 0) {
+      const single = singles[0];
+      await openPanel();
+      await chooseFamily("type", single.split(" ")[0], single);
+      await frames(3);
+      check(lead((await menuFamilies()).value) === single, `choosing ${single} sets the panel in it`, await menuFamilies());
+      check((await truncated()).length === 0, `no value or box in the panel is cut off in ${single}`, await truncated());
+      await shot("panel-single-weight");
+      await chooseFamily("type", "Mincho", "Hiragino Mincho ProN");
+      await press("Escape");
+      await waitFor(allClosed, "Esc closes the panel after the single-weight family");
+    }
+  }
+
+  {
     await sheet("setText('前後')");
     await select(1);
     const sizeBefore = (await appearance()).size;
