@@ -156,21 +156,21 @@ A second spike measures the details this rests on: which textarea style causes t
 
 **Line length, from the user.** `maxInlineEm` and `maxColumnEm` are `number | null`: a cap in characters (defaults 40 and 30), or null to fill the window. The menu has one 行の長さ branch that edits the field for the direction in use, with steps from 20 to 50 characters, 窓に合わせる, and a number from 10 to 100. Text shorter than the window is centred across it.
 
-**モード and the 康夫 mode, from the user.** The setting 組方向 becomes モード with three options: 横組, 縦組 and 康夫. 横組 and 縦組 are the old 横書き and 縦書き.
+**モード and the なんクリ mode, from the user.** The setting 組方向 becomes モード with three options: 横組, 縦組 and なんクリ. 横組 and 縦組 are the old 横書き and 縦書き.
 
-康夫 is vertical writing in two tiers, the upper 70 % of the window's height and the lower 30 %. The upper tier is the text, edited as usual. With a string selected there, the context menu offers 注釈を作成, which attaches a note to that string and puts the caret in the note in the lower tier, where it is edited.
+なんクリ is vertical writing in two tiers, the upper 70 % of the window's height and the lower 30 %. The upper tier is the text, edited as usual. With a string selected there, the context menu offers 注釈を作成, which attaches a note to that string and puts the caret in the note in the lower tier, where it is edited.
 
 Decided with the user:
 - Storage is the same plain-text file. A marker ［注N］ follows the annotated string in the text, and the notes are listed at the end of the file after a blank line, one per line, as ［注N］string：note. Another editor reads the file as ordinary text.
-- In the upper tier the annotated string carries a side line and a small number after it. Neither takes space in the line: both are drawn in the gap between columns, so adding a note never reflows the text. The markers themselves are not shown in 康夫 mode.
+- In the upper tier the annotated string carries a side line and a small number after it. Neither takes space in the line: both are drawn in the gap between columns, so adding a note never reflows the text. The markers themselves are not shown in なんクリ mode.
 - In the lower tier each note starts under the column that holds its string, headed by the same number. A note that would overlap the one before it starts further left.
 
 Decided here, each reversible:
-- In 横組 and 縦組 the file is shown as it is, markers and notes block included. Entering 康夫 parses it into text and notes, and leaving 康夫 writes it back. When the document has no notes the text is the same in every mode and nothing is replaced. When it has notes, the switch replaces the sheet's text and so clears the undo history.
+- In 横組 and 縦組 the file is shown as it is, markers and notes block included. Entering なんクリ parses it into text and notes, and leaving なんクリ writes it back. When the document has no notes the text is the same in every mode and nothing is replaced. When it has notes, the switch replaces the sheet's text and so clears the undo history.
 - A note is one paragraph. Enter in a note returns to the text at the note's string. Notes are set at 80 % of the text size in the same typeface.
 - Numbers follow the order of the strings in the text and are renumbered as notes are added and removed.
 - A pale rule separates the tiers. The lower tier scrolls with the upper one.
-- The app's mode is `"yoko" | "tate" | "yasuo"`. The core still knows only `direction`.
+- The app's mode is `"yoko" | "tate" | "nankuri"`. The core still knows only `direction`.
 
 **Typeface names in Japanese, from the user.** The typeface dropdowns show a font's Japanese name where it has one (ヒラギノ明朝 ProN), and the English name otherwise. A font entry has a drawing name and a label. Only the drawing name is stored. Families with a Japanese label come first in Japanese order, and the filter matches both names. This replaces the earlier decision to leave names in English.
 
