@@ -1,4 +1,4 @@
-import { getSharedCanvasMeasurer, type Point } from "@non-standardworld/stone-engine.js";
+import { getSharedCanvasMeasurer, type Point, type Rect } from "@non-standardworld/stone-engine.js";
 import type { Appearance } from "./appearance";
 import {
   caretAt,
@@ -106,6 +106,9 @@ function platformOf(view: Window): Platform {
 function sameAppearance(a: Appearance, b: Appearance): boolean {
   return a === b || JSON.stringify(a) === JSON.stringify(b);
 }
+
+/** Room for the sink with no edge near any caret. */
+const UNBOUNDED: Rect = { x: -1e7, y: -1e7, width: 2e7, height: 2e7 };
 
 export function mountSheet(container: HTMLElement, options: MountOptions): SheetHandle {
   const measurer = getSharedCanvasMeasurer();
@@ -216,10 +219,10 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
     // The IME anchors its candidate window to the sink, so it stays put until the composition is over.
     if (state.ime.phase === "idle") {
       const { key, em, linePitch } = state.doc.resolved;
-      // A sheet sized to its content is too small to hold the sink clear of the composing string, and
-      // it cannot be scrolled, so there the sink may go anywhere the browser window shows.
-      const view = container.ownerDocument.defaultView;
-      const room = fit === "content" && view !== null ? { x: -origin.x, y: -origin.y, width: view.innerWidth, height: view.innerHeight } : visible;
+      // A sheet sized to its content is too small to hold the sink clear of the composing string. It
+      // cannot be scrolled, and its host moves it without a drawing here, so no bound measured now
+      // would hold: the sink there always keeps its full distance from the caret.
+      const room = fit === "content" ? UNBOUNDED : visible;
       sink.moveTo(sinkPlace(caret, key.direction, linePitch, em, room), em);
     }
     if (quiet) return;

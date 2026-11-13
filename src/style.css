@@ -11,7 +11,8 @@ html, body { margin: 0; height: 100%; background: var(--paper); color: var(--ink
 #sheet, #notes { position: fixed; inset: 0; background: var(--paper); transition: opacity 0.2s ease; }
 #sheet.turning, #notes.turning { opacity: 0; }
 /* The lower tier of a mode with notes. The app sets where it starts. Its rule is paler than a menu's edge. */
-#notes { box-sizing: border-box; overflow: hidden; border-top: 1px solid color-mix(in srgb, var(--edge) 50%, var(--paper)); }
+/* clip, not hidden: a note's hidden textarea may sit outside the tier, and a clipped box cannot be scrolled to it. */
+#notes { box-sizing: border-box; overflow: clip; border-top: 1px solid color-mix(in srgb, var(--edge) 50%, var(--paper)); }
 #notes[hidden] { display: none; }
 .note { position: absolute; top: 0; bottom: 0; }
 .note-sheet { position: absolute; inset: 0; }
