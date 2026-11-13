@@ -255,6 +255,23 @@ describe.each(DIRECTIONS)("line motions, %s", (direction) => {
   });
 });
 
+describe.each(DIRECTIONS)("a line separator inside a paragraph, %s", (direction) => {
+  const doc = place("あい\u2028うえ\u2028", direction);
+
+  test("it ends its line like a newline, and the caret after it starts the next line", () => {
+    expect(doc.paragraphs).toHaveLength(1);
+    expect(caretRect(doc, offset(2), "downstream")).toMatchObject({ inline: 20, block: 0 });
+    expect(caretRect(doc, offset(3), "upstream")).toMatchObject({ inline: 0, block: 15 });
+    expect(caretRect(doc, offset(6), "downstream")).toMatchObject({ inline: 0, block: 30 });
+  });
+
+  test("lineEnd stops before it and line motions cross it", () => {
+    expect(move(doc, caretAt(0), NO_MEMORY, { kind: "lineEnd" })).toMatchObject({ head: 2, affinity: "downstream" });
+    expect(heads(play(doc, caretAt(1), ["lineNext", "lineNext", "linePrev"]))).toEqual([4, 6, 4]);
+    expect(hitTest(doc, { inline: 500, block: 3 })).toEqual({ offset: 2, affinity: "downstream" });
+  });
+});
+
 describe.each(DIRECTIONS)("character motions, %s", (direction) => {
   const FAMILY = "👨‍👩‍👧";
 

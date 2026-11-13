@@ -19,6 +19,7 @@ const TEXTS: readonly (readonly [string, string])[] = [
   ["wrapped paragraphs around an empty one", `${LONG}\n\n${LONG}\n`],
   ["paragraphs whose first lines differ in script", "Latin only\n😀で始まる\n漢字\n12\n1\n"],
   ["a paragraph of kinsoku pressure", "「これは、」「テスト」。。。、、、「「（（".repeat(4)],
+  ["a line separator inside a paragraph", "あい\u2028うえ\u2028\nお"],
   ["trailing spaces at a wrap", "あいうえおかきくけこ   さしすせそ   \nabc def ghi jkl mno pqr stu"],
 ];
 
@@ -98,7 +99,7 @@ describe.each(DIRECTIONS)("glyph origins on plain paper, %s", (direction) => {
     const origins = doc.paragraphs.flatMap((paragraph, para) =>
       paragraph.layout.ctx.runs.map((run) => placed({ ...run.position, width: 0, height: 0 }, doc, para, whole)),
     );
-    const expected = whole.runs.filter((run) => !run.isNewline).map((run) => run.position);
+    const expected = whole.runs.filter((run) => run.char !== "\n").map((run) => run.position);
 
     expect(origins.length).toBe(expected.length);
     origins.forEach((origin, i) => {
