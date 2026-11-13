@@ -342,7 +342,7 @@ try {
     check(tbRlCaret.ok && tbRlCaret.rect.width > tbRlCaret.rect.height, "caretRect() in tbRl is the drawn horizontal caret bar in viewport coordinates", tbRlCaret);
     {
       const rect = await evaluate("sheet.caretRect()");
-      check(near(rect.x - start.sink.x, PITCH) && near(start.sink.y, rect.y) && near(start.sink.w, EM) && near(start.sink.h, EM), "in vertical writing the hidden textarea is a 1 em box one column pitch to the left of caretRect(), at the same height, so an IME window opens beside the column being typed", [start.sink, rect]);
+      check(start.sink.x > rect.x + EM - 0.01 && start.sink.x - rect.x <= PITCH + 0.01 && near(start.sink.y, rect.y) && near(start.sink.w, EM) && near(start.sink.h, EM), "in vertical writing the hidden textarea is a 1 em box to the right of the caret's column, at most one column pitch from caretRect(), at the same height, so an IME window opens over written text and not over the column being typed", [start.sink, rect]);
       await select(3);
       const before = await state();
       const beforeRect = await evaluate("sheet.caretRect()");
@@ -359,7 +359,7 @@ try {
       await frames();
       const committed = await state();
       check(committed.text.slice(3, 5) === "縦書" && !committed.info.composing && committed.head === 5, "the vertical composition commits at the caret", committed.text.slice(0, 8));
-      check(near(before.sink.x - committed.sink.x, 0, 0.01) && near(committed.sink.y - before.sink.y, 2 * EM, 1.5), "after the composition the hidden textarea follows the caret down the column, still one column to the left", [before.sink, committed.sink]);
+      check(near(before.sink.x - committed.sink.x, 0, 0.01) && near(committed.sink.y - before.sink.y, 2 * EM, 1.5), "after the composition the hidden textarea follows the caret down the column, still to the right of the column", [before.sink, committed.sink]);
       await press("z", "meta");
       const undone = await state();
       check(undone.text === start.text && undone.head === 3, "the vertical composition is one undo entry", undone.head);
@@ -614,7 +614,7 @@ try {
       await frames();
       const atEdge = await state();
       const rect = await evaluate("sheet.caretRect()");
-      check(rect.x < PITCH && atEdge.sink.x >= -0.01 && atEdge.sink.x <= rect.x, "with the caret in the window's leftmost column the hidden textarea stays inside the window instead of a full column to the left", [atEdge.sink, rect]);
+      check(rect.x < PITCH && near(atEdge.sink.x - rect.x, PITCH), "with the caret in the window's leftmost column the hidden textarea is one column pitch to the right", [atEdge.sink, rect]);
       await typeCharacter("x");
       await frames();
       const typedAtEdge = await state();
@@ -624,7 +624,7 @@ try {
       await frames();
       const last = await state();
       const lastRect = await evaluate("sheet.caretRect()");
-      check(last.sink.x >= -0.01 && last.sink.x <= lastRect.x && near(last.sink.y, lastRect.y), "in the document's last column the hidden textarea stops at the sheet's left edge", [last.sink, lastRect]);
+      check(near(last.sink.x - lastRect.x, PITCH) && near(last.sink.y, lastRect.y), "in the document's last column the hidden textarea is one column pitch to the right", [last.sink, lastRect]);
     }
     await appear({});
   }

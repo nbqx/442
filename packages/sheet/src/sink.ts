@@ -22,21 +22,24 @@ export interface Sink {
 }
 
 /**
- * How many columns past the caret's column, in reading order, the sink sits in vertical writing. The
- * OS opens the candidate window under the sink's box. At the caret that is on top of the composing
- * string, which runs down the column from there.
+ * How many columns before the caret's column, in reading order, the sink sits in vertical writing.
+ * The OS opens the candidate window under the sink's box and lets it run to the right from the box's
+ * left edge. From the caret, or from any column to its left, the window lies across the composing
+ * string, which runs down the caret's column. From the column to the right it covers only text that
+ * is already written.
  */
 export const IME_COLUMN_OFFSET = 1;
 
 /**
  * Where the sink's box goes on the surface for a drawn caret. In lrTb it is the caret. In tbRl it is
- * IME_COLUMN_OFFSET columns to the left at the same height, and never left of `visible`, the part of
- * the surface the window shows: a focused textarea outside the window would make the browser scroll
- * to it, and the document's last column has no column beside it.
+ * IME_COLUMN_OFFSET columns to the right at the same height, and never right of the last column
+ * pitch of `visible`, the part of the surface the window shows: a focused textarea outside the
+ * window would make the browser scroll to it.
  */
 export function sinkPlace(caret: Rect, direction: Direction, linePitch: number, visible: Rect): Point {
   if (direction === "lrTb") return { x: caret.x, y: caret.y };
-  return { x: Math.max(caret.x - IME_COLUMN_OFFSET * linePitch, Math.min(caret.x, visible.x)), y: caret.y };
+  const limit = Math.max(caret.x, visible.x + visible.width - linePitch);
+  return { x: Math.min(caret.x + IME_COLUMN_OFFSET * linePitch, limit), y: caret.y };
 }
 
 export function createSink(parent: HTMLElement, signal: AbortSignal): Sink {
