@@ -156,6 +156,8 @@ A second spike measures the details this rests on: which textarea style causes t
 
 **Line length, from the user.** `maxInlineEm` and `maxColumnEm` are `number | null`: a cap in characters (defaults 40 and 30), or null to fill the window. The menu has one 行の長さ branch that edits the field for the direction in use, with steps from 20 to 50 characters, 窓に合わせる, and a number from 10 to 100. Text shorter than the window is centred across it.
 
+**The desktop app is the product, decided with the user.** The standalone browser build is for checking during development. Shortcuts are not tuned per browser. The one reserved chord (Mod+N in the browser build) stays as it is and no others are added. Measured by the user in the terminal app's built-in WebKit browser, which is where a bare `open` shows files on this machine: Cmd+N, Cmd+O, Cmd+F, Opt+Cmd+F, Cmd+=, Cmd+-, Cmd+0, Ctrl+Cmd+F and Shift+Cmd+Z never reach the page. In the desktop app every shortcut does.
+
 **モード and the なんクリ mode, from the user.** The setting 組方向 becomes モード with three options: 横組, 縦組 and なんクリ. 横組 and 縦組 are the old 横書き and 縦書き.
 
 なんクリ is vertical writing in two tiers, the upper 70 % of the window's height and the lower 30 %. The upper tier is the text, edited as usual. With a string selected there, the context menu offers 注釈を作成, which attaches a note to that string and puts the caret in the note in the lower tier, where it is edited.

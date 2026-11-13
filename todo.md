@@ -98,3 +98,4 @@ layout + svgString + innerHTML の合計。約 450 字 3.7ms、約 5,400 字 40m
 - ショートカットの実測(ユーザーが確認用ページで押した結果。UA にブラウザ名が無い WebKit = ターミナルアプリ内蔵のブラウザと見られる):
   - 届かない: Cmd+N, Cmd+O, Cmd+F, Opt+Cmd+F, Cmd+=, Cmd+-, Cmd+0, Ctrl+Cmd+F, Shift+Cmd+Z
   - 届く: Cmd+S, Shift+Cmd+S, Cmd+K, Cmd+Z, Cmd+A, Ctrl+A/E/N/P, Tab
+- 使うのはデスクトップアプリだけ。ブラウザ版のショートカットは直さない(ユーザーが決定)
