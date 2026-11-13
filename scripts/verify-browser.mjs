@@ -544,7 +544,17 @@ try {
     await closeAll("Esc closes the menu after cancelling");
 
     await press("n", "meta");
-    await waitFor(`${subOpen} && document.querySelector('.menu-sub .menu-row .menu-label').textContent === '破棄して新規'`, "Mod+N over unsaved text asks too, in the ファイル menu near the caret");
+    await frames(3);
+    check((await evaluate(allClosed)) && (await sheet("text()")).includes("未保存"), "in the browser build Mod+N, which the browser keeps for a new window, is not registered: no menu opens and the text stays", await sheet("text()"));
+    await openMenuAt(300, 160, "the menu opens again to reach 新規");
+    const fileAgain = await rowCenter(".menu-root .menu-row", "ファイル");
+    await moveTo(fileAgain.x, fileAgain.y);
+    await waitFor(subOpen, "the ファイル menu opens again");
+    const hints = await evaluate(`[...document.querySelectorAll(".menu-sub .menu-row")].map((r) => [r.querySelector(".menu-label")?.textContent, r.querySelector(".menu-key")?.textContent ?? ""])`);
+    check(hints.find(([l]) => l === "新規")?.[1] === "" && hints.filter(([l]) => l !== "新規").every(([, k]) => k.length > 0), "in the browser build the 新規 row shows no shortcut hint and the other ファイル rows still show theirs", hints);
+    const freshAgain = await rowCenter(".menu-sub .menu-row", "新規");
+    await click(freshAgain.x, freshAgain.y);
+    await waitFor(`document.querySelector('.menu-sub .menu-row .menu-label').textContent === '破棄して新規'`, "新規 from the menu asks again");
     const discard = await rowCenter(".menu-sub .menu-row", "破棄して新規");
     await click(discard.x, discard.y);
     await waitFor("window.__memoSheet.text() === '' && document.title === '無題'", "破棄して新規 discards the text and starts an untitled sheet");

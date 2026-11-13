@@ -6,7 +6,7 @@ import { fadingDirection } from "./app/direction-fade";
 import { createDocumentSession } from "./app/document";
 import { typesetMenus } from "./app/menu-type";
 import { loadSettings, settingsStore, type SettingsStorage } from "./app/settings";
-import { deriveShortcuts, installShortcuts } from "./app/shortcuts";
+import { BROWSER_RESERVED_CHORDS, deriveShortcuts, installShortcuts } from "./app/shortcuts";
 import type { Point } from "./app/surface/dom";
 import { createSurface, type SurfaceControl } from "./app/surface/surface";
 import { createDraftKeeper, restoreDraft } from "./draft/draft";
@@ -59,7 +59,7 @@ const nearCaret = (): Point => {
   return { x: caret.x, y: caret.y + caret.height + CARET_GAP };
 };
 
-const shortcuts = deriveShortcuts(COMMANDS, isMac);
+const shortcuts = deriveShortcuts(COMMANDS, isMac, __MEMO_TAURI__ ? [] : BROWSER_RESERVED_CHORDS);
 const surfaceRef: { current: SurfaceControl | null } = { current: null };
 const app: AppContext = { sheet, host, settings, doc, ui: { openSettings: () => surfaceRef.current?.openSettings() } };
 const surface = createSurface({
