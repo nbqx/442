@@ -23,3 +23,8 @@ export function chain(leads: readonly (string | null)[], fallback: string): stri
 export function japaneseFamily(type: Pick<TypeChoice, "japanese" | "fallback">): string {
   return chain([type.japanese], FALLBACK[type.fallback].japanese);
 }
+
+/** The CSS font-family list the sheet sets Latin text in: the Latin family in effect, then the Japanese family, then its class's chain. */
+export function latinChain(type: Pick<TypeChoice, "japanese" | "fallback">, latinFamily: string | null): string {
+  return chain([latinFamily, type.japanese], FALLBACK[type.fallback].latin);
+}

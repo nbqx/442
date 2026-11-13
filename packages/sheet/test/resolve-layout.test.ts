@@ -11,7 +11,7 @@ const plainLrTb: Appearance = { ...DEFAULT_APPEARANCE, direction: "lrTb", prefer
 const plainTbRl: Appearance = { ...plainLrTb, direction: "tbRl" };
 
 const hash = (a: Appearance, viewport = WIDE, fontEpoch = 0, latin: LatinPairing = OWN_LATIN): string => resolveLayout(a, viewport, fontEpoch, latin).hash;
-const PALATINO: LatinPairing = { family: "Palatino", match: 1.1, source: "auto" };
+const PALATINO: LatinPairing = { family: "Palatino", match: 1.1, source: "auto", figures: null };
 
 describe("the layout hash", () => {
   test.each<[string, Appearance, Appearance]>([

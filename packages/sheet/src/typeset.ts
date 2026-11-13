@@ -12,6 +12,7 @@ import {
   type UnicodeCategory,
 } from "@non-standardworld/stone-engine.js";
 import type { WaouGap } from "./appearance";
+import { isFigure, type FigureInk, type InkSpan } from "./latin";
 
 /** 和欧間 in em of the effective size. */
 export const WAOU_EM: Readonly<Record<WaouGap, number>> = { none: 0, eighth: 1 / 8, quarter: 1 / 4 };
@@ -165,9 +166,38 @@ function trimLineEndGaps(ctx: WaouContext): void {
   }
 }
 
+/** The blank between the ink of a tate-chu-yoko's two digits, in em of the Latin size. */
+export const FIGURE_GAP_EM = 0.04;
+
+/**
+ * Sets each tate-chu-yoko by its digits' ink instead of their advances. stone draws a digit at the
+ * start of its advance, steps the next digit one advance on, and centres the sum of the advances in
+ * the column (layout.ts applyTateChuYokoTbRl). So a digit that advances to where the next digit's ink
+ * starts less FIGURE_GAP_EM, and a last digit that advances as far past its ink as the first digit's
+ * ink starts past its origin, put the gaps between inks at FIGURE_GAP_EM and the ink in the column's
+ * centre. The frames are the advances, so the column origin stone and lineOriginOf read stays centred.
+ */
+function setFiguresByInk(ctx: StoneContext, figures: FigureInk): void {
+  const { runs } = ctx;
+  for (const token of ctx.tokens) {
+    if (!ctx.isTateChuYokoToken(token)) continue;
+    const members = runs.slice(token.start, token.end);
+    const inks: InkSpan[] = [];
+    for (const run of members) if (isFigure(run.char)) inks.push(figures[run.char]);
+    if (inks.length !== members.length) continue;
+    const size = ctx.fontManager.scaledSize(members[0].fontId, ctx.adjustFontSize);
+    members.forEach((run, i) => {
+      const ink = inks[i];
+      const next = inks[i + 1];
+      run.advance = size * (next === undefined ? ink.right + inks[0].left : ink.right + FIGURE_GAP_EM - next.left);
+    });
+  }
+}
+
 /**
  * stone's layoutText (parse, measure, lay out) with 和欧間 of `waouEm` em between kana or kanji and
- * Western characters. A gap belongs to the run before it, so the caret at that boundary sits after
+ * Western characters, and tate-chu-yoko set by `figures`, the ink of the Latin face's numerals (null
+ * keeps stone's advances). A gap belongs to the run before it, so the caret at that boundary sits after
  * the gap, against the next character. `size` is the line length: width in lrTb, height in tbRl.
  */
 export function typeset(
@@ -176,6 +206,7 @@ export function typeset(
   measurer: FontMeasurer,
   size: { readonly width: number } | { readonly height: number },
   waouEm: number,
+  figures: FigureInk | null,
 ): StoneContext {
   const ctx = new WaouContext(options, measurer);
   ctx.renderSize = "width" in size ? { width: size.width, height: Infinity } : { width: Infinity, height: size.height };
@@ -186,6 +217,7 @@ export function typeset(
   ctx.adjustFontScale = 1;
   ctx.gaps = waouGaps(ctx, waouEm * ctx.adjustFontSize);
   measureRuns(ctx);
+  if (figures !== null) setFiguresByInk(ctx, figures);
   new Layouter(ctx).layout();
   trimLineEndGaps(ctx);
   return ctx;

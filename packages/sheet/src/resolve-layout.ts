@@ -6,8 +6,8 @@ import {
   type TextAlign,
 } from "@non-standardworld/stone-engine.js";
 import { MIN_EFFECTIVE_SIZE, type Align, type Appearance, type Punctuation } from "./appearance";
-import { FALLBACK, chain, japaneseFamily } from "./families";
-import { latinScale, type LatinPairing } from "./latin";
+import { japaneseFamily, latinChain } from "./families";
+import { latinScale, type FigureInk, type LatinPairing } from "./latin";
 import { WAOU_EM } from "./typeset";
 
 /** Blank band on each side of the line, in em of the effective size. */
@@ -21,6 +21,8 @@ export interface LayoutKey {
   readonly options: StoneOptions;
   /** 和欧間 in em of the effective size. */
   readonly waouEm: number;
+  /** The ink of the Latin face's numerals, which sets tate-chu-yoko. null: set by advance. */
+  readonly figures: FigureInk | null;
   readonly fontEpoch: number;
 }
 
@@ -77,11 +79,10 @@ function latinDescent(latinScale: number): number {
 }
 
 function fontsOf(a: Appearance, latin: ResolvedLayout["latin"]): NonNullable<StoneOptions["fonts"]> {
-  const fallback = FALLBACK[a.type.fallback];
   return {
     japanese: { family: japaneseFamily(a.type) },
     latin: {
-      family: chain([latin.pairing.family, a.type.japanese], fallback.latin),
+      family: latinChain(a.type, latin.pairing.family),
       scale: latin.scale,
       descent: latinDescent(latin.scale),
     },
@@ -123,6 +124,7 @@ export function resolveLayout(
       kinsoku: a.kinsoku,
     },
     waouEm: WAOU_EM[a.waou],
+    figures: latin.figures,
     fontEpoch,
   };
   const linePitch = em * lineHeightScale;

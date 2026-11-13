@@ -1,11 +1,16 @@
 import { describe, expect, test } from "vitest";
 import type { TypeChoice } from "../src/appearance";
-import { autoLatin, latinClassOf, latinPairs, latinScale, pairLatin, type FaceProbe, type GlyphHeights } from "../src/latin";
+import { autoLatin, figureInk, latinClassOf, latinPairs, latinScale, pairLatin, type FaceProbe, type FigureInk, type GlyphHeights } from "../src/latin";
 
 interface FakeFace {
   readonly heights: GlyphHeights;
   readonly density: number;
+  readonly figures?: FigureInk;
 }
+
+/** Numerals whose ink fills their advance, for a face whose figures a test does not look at. */
+const PLAIN_FIGURES = figureInk(() => ({ left: 0, right: 0.5 }));
+const PALATINO_FIGURES = figureInk((figure) => (figure === "1" ? { left: 0.15, right: 0.35 } : { left: 0.05, right: 0.45 }));
 
 /** Faces by family name. A CSS list is measured in its first family, as a browser would for a face that has Latin. */
 function fakeProbe(faces: Readonly<Record<string, FakeFace>>): FaceProbe & { calls: number } {
@@ -29,6 +34,10 @@ function fakeProbe(faces: Readonly<Record<string, FakeFace>>): FaceProbe & { cal
       probe.calls++;
       return face(families).density;
     },
+    figures(families: string) {
+      probe.calls++;
+      return faces[lead(families)]?.figures ?? PLAIN_FIGURES;
+    },
   };
   return probe;
 }
@@ -41,7 +50,7 @@ const MACHINE = {
   "Hiragino Mincho ProN": { heights: H(0.7, 0.5), density: 0.1 },
   "Hiragino Sans": { heights: H(0.72, 0.54), density: 0.16 },
   Klee: { heights: H(0.7, 0.5), density: 0.1 },
-  Palatino: { heights: H(0.7, 0.5), density: 0.105 },
+  Palatino: { heights: H(0.7, 0.5), density: 0.105, figures: PALATINO_FIGURES },
   Georgia: { heights: H(0.7, 0.5), density: 0.13 },
   Baskerville: { heights: H(0.7, 0.5), density: 0.08 },
   "Helvetica Neue": { heights: H(0.72, 0.54), density: 0.15 },
@@ -71,8 +80,8 @@ describe("the class read from a Japanese family name", () => {
 
 describe("the automatic Latin face", () => {
   test("is the installed candidate of the class whose ink density is nearest the Japanese typeface's own Latin", () => {
-    expect(pairLatin(MINCHO, fakeProbe(MACHINE))).toEqual({ family: "Palatino", match: 1, source: "auto" });
-    expect(pairLatin(GOTHIC, fakeProbe(MACHINE))).toEqual({ family: "Helvetica Neue", match: 1, source: "auto" });
+    expect(pairLatin(MINCHO, fakeProbe(MACHINE))).toEqual({ family: "Palatino", match: 1, source: "auto", figures: PALATINO_FIGURES });
+    expect(pairLatin(GOTHIC, fakeProbe(MACHINE))).toEqual({ family: "Helvetica Neue", match: 1, source: "auto", figures: PLAIN_FIGURES });
   });
 
   test("ranks every installed candidate and no candidate of the other class", () => {
@@ -83,14 +92,14 @@ describe("the automatic Latin face", () => {
 
   test("is the Japanese typeface's own Latin when no candidate of its class is installed", () => {
     const probe = fakeProbe({ "Hiragino Mincho ProN": MACHINE["Hiragino Mincho ProN"], Futura: MACHINE.Futura });
-    expect(pairLatin(MINCHO, probe)).toEqual({ family: null, match: 1, source: "auto" });
+    expect(pairLatin(MINCHO, probe)).toEqual({ family: null, match: 1, source: "auto", figures: PLAIN_FIGURES });
   });
 
-  test("is the Japanese typeface's own Latin, measured not at all, when its name is of neither class", () => {
+  test("is the Japanese typeface's own Latin, with only its numerals measured, when its name is of neither class", () => {
     const probe = fakeProbe(MACHINE);
-    expect(pairLatin({ ...MINCHO, japanese: "Klee" }, probe)).toEqual({ family: null, match: 1, source: "auto" });
-    expect(pairLatin({ ...MINCHO, japanese: null }, probe)).toEqual({ family: null, match: 1, source: "auto" });
-    expect(probe.calls).toBe(0);
+    expect(pairLatin({ ...MINCHO, japanese: "Klee" }, probe)).toEqual({ family: null, match: 1, source: "auto", figures: PLAIN_FIGURES });
+    expect(pairLatin({ ...MINCHO, japanese: null }, probe)).toEqual({ family: null, match: 1, source: "auto", figures: PLAIN_FIGURES });
+    expect(probe.calls).toBe(2);
   });
 });
 
@@ -104,7 +113,7 @@ describe("a Latin family the user chose", () => {
   });
 
   test("falls back to the automatic face when it is not installed, and says so", () => {
-    expect(pairLatin({ ...MINCHO, latin: { kind: "family", family: "Not Here" } }, fakeProbe(MACHINE))).toEqual({ family: "Palatino", match: 1, source: "missing" });
+    expect(pairLatin({ ...MINCHO, latin: { kind: "family", family: "Not Here" } }, fakeProbe(MACHINE))).toEqual({ family: "Palatino", match: 1, source: "missing", figures: PALATINO_FIGURES });
   });
 });
 
@@ -155,5 +164,22 @@ describe("the pairing cache", () => {
     loaded["Palatino"] = MACHINE.Palatino;
     expect(pairs.get(MINCHO, 0).family).toBeNull();
     expect(pairs.get(MINCHO, 1).family).toBe("Palatino");
+  });
+
+  test("keeps no numeral ink measured on a stand-in face once the font epoch moves", () => {
+    const loaded: Record<string, FakeFace> = { ...MACHINE, Palatino: { ...MACHINE.Palatino, figures: undefined } };
+    const pairs = latinPairs(fakeProbe(loaded));
+    expect(pairs.get(MINCHO, 0).figures).toEqual(PLAIN_FIGURES);
+    loaded["Palatino"] = MACHINE.Palatino;
+    expect(pairs.get(MINCHO, 0).figures).toEqual(PLAIN_FIGURES);
+    expect(pairs.get(MINCHO, 1).figures).toEqual(PALATINO_FIGURES);
+  });
+
+  test("measures numerals in the chain the sheet draws Latin with: the paired face, then the Japanese typeface", () => {
+    const measured: string[] = [];
+    const probe = fakeProbe(MACHINE);
+    const recording: FaceProbe = { ...probe, figures: (families) => (measured.push(families), probe.figures(families)) };
+    pairLatin(MINCHO, recording);
+    expect(measured).toEqual(['"Palatino", "Hiragino Mincho ProN", "Noto Serif CJK JP", "Noto Serif JP", "Yu Mincho", YuMincho, serif']);
   });
 });
