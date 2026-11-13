@@ -156,7 +156,7 @@ A second spike measures the details this rests on: which textarea style causes t
 
 **Line length, from the user.** `maxInlineEm` and `maxColumnEm` are `number | null`: a cap in characters (defaults 40 and 30), or null to fill the window. The menu has one 行の長さ branch that edits the field for the direction in use, with steps from 20 to 50 characters, 窓に合わせる, and a number from 10 to 100. Text shorter than the window is centred across it.
 
-**Menu structure, decided with the user.** The context menu's root is 切り取り, コピー, 貼り付け, すべて選択, a rule, 検索…, 置換…, a rule, ファイル ›, 設定…. ファイル drills down in place to a back row and 新規, 開く…, 保存, 別名で保存…. The file shortcuts keep working without the menu.
+**Menu structure, decided with the user.** The context menu's root, top to bottom: ファイル ›, コピー, 貼り付け, 切り取り, a rule, すべて選択, 検索…, 置換…, a rule, 設定…. Pointing at ファイル opens a second menu beside the first, level with that row: 新規, 開く…, 保存, 別名で保存…. Pointing at another root row closes it. 設定… is a click that replaces the menu with the settings strip. The file shortcuts keep working without the menu.
 
 **Placement and names, decided with the user.** A right click opens the context menu alone. Its last row, 設定…, closes the menu and opens the settings strip where the menu was. The strip never appears on a plain right click. Mod+K opens the keyboard list. 大きさ is named 文字サイズ. This replaces "opens two pieces at the pointer" below.
 
