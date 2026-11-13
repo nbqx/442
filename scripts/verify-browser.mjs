@@ -813,6 +813,35 @@ try {
   }
 
   {
+    await sheet(`setText(${js("東京Tokyoで2024年にAPIを公開した。macOSとWindowsで動く。")})`);
+    const before = await appearance();
+    const GLYPHS = `[...document.querySelectorAll(".mms-para tspan[data-run]")].map((t) => {
+      const r = t.getBoundingClientRect();
+      const p = t.ownerSVGElement.createSVGPoint();
+      p.x = Number(t.getAttribute("x"));
+      p.y = Number(t.getAttribute("y"));
+      return { text: t.textContent, rotated: t.getAttribute("rotate") === "90", left: r.left, originX: p.matrixTransform(t.ownerSVGElement.getScreenCTM()).x };
+    })`;
+    const offsets = [];
+    for (const latin of [{ kind: "auto" }, { kind: "family", family: "Georgia" }, { kind: "family", family: "Helvetica Neue" }]) {
+      for (const latinSizing of ["modest", "match"]) {
+        await sheet(`setAppearance(${js({ ...before, direction: "tbRl", size: 28, latinSizing, type: { ...before.type, latin } })})`);
+        await frames(3);
+        const glyphs = await evaluate(GLYPHS);
+        const lefts = glyphs.filter((g) => !g.rotated && /[\u3040-\u30ff\u4e00-\u9fff]/.test(g.text)).map((g) => g.left);
+        const rotated = glyphs.filter((g) => g.rotated);
+        const columnLeft = (g) => Math.max(...lefts.filter((l) => l <= g.originX + 1));
+        const em = rotated.map((g) => (g.originX - columnLeft(g)) / 28);
+        offsets.push({ latin: (await sheet("info().latin")).family, latinSizing, em: [Math.min(...em), Math.max(...em)] });
+      }
+    }
+    console.log(`note  rotated Latin baselines from the column's left edge, in em: ${offsets.map((o) => `${o.latin} ${o.latinSizing} ${o.em.map((e) => e.toFixed(4)).join("..")}`).join("; ")}`);
+    check(offsets.length === 6 && new Set(offsets.map((o) => o.latin)).size === 3 && offsets.every((o) => Math.abs(o.em[0] - 0.12) * 28 < 0.5 && Math.abs(o.em[1] - 0.12) * 28 < 0.5), "in vertical writing every rotated Latin baseline is 0.12 em of 28 px from its column's left edge, for three Latin faces under both size policies", offsets);
+    await sheet(`setAppearance(${js(before)})`);
+    await frames(2);
+  }
+
+  {
     await sheet(`setText(${js(SAMPLE)})`);
     const horizontal = await layout();
     const lrTb = await caretStep();

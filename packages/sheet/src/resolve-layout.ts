@@ -1,4 +1,5 @@
 import {
+  JAPANESE_DESCENT_RATIO,
   type Direction,
   type PunctuationMode,
   type StoneOptions,
@@ -64,11 +65,26 @@ const PUNCTUATION_MODE: Readonly<Record<Punctuation, PunctuationMode>> = {
 /** Where a line with no character puts its caret, as a fraction of the line length. */
 const EMPTY_LINE_ANCHOR: Readonly<Record<Align, number>> = { justify: 0, start: 0, center: 0.5, end: 1 };
 
+/**
+ * The Latin descent, as a ratio of the Latin size, that stone is told to use. stone sets a rotated
+ * Latin glyph's baseline this far right of the column's left edge (layout.ts layoutRunTbRl), and by
+ * default it uses the face's own descent, so the Latin drifts across the column with each face. This
+ * puts the baseline where the Japanese typeface's own Latin baseline is, JAPANESE_DESCENT_RATIO of the
+ * Japanese body from its edge, as in horizontal writing. Horizontal layout reads only the ascent.
+ */
+function latinDescent(latinScale: number): number {
+  return JAPANESE_DESCENT_RATIO / latinScale;
+}
+
 function fontsOf(a: Appearance, latin: ResolvedLayout["latin"]): NonNullable<StoneOptions["fonts"]> {
   const fallback = FALLBACK[a.type.fallback];
   return {
     japanese: { family: chain([a.type.japanese], fallback.japanese) },
-    latin: { family: chain([latin.pairing.family, a.type.japanese], fallback.latin), scale: latin.scale },
+    latin: {
+      family: chain([latin.pairing.family, a.type.japanese], fallback.latin),
+      scale: latin.scale,
+      descent: latinDescent(latin.scale),
+    },
   };
 }
 
