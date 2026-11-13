@@ -20,7 +20,7 @@ import { attachPointer } from "./pointer";
 import { canvasFaceProbe } from "./canvas-probe";
 import { latinPairs } from "./latin";
 import { resolveLayout, type ResolvedLayout } from "./resolve-layout";
-import { createSink } from "./sink";
+import { createSink, sinkPlace } from "./sink";
 import { acquireStyle } from "./style";
 import {
   offset,
@@ -146,7 +146,7 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
   }
 
   function draw(): void {
-    const caret = painter.paint({
+    const { caret, visible } = painter.paint({
       doc: state.doc,
       frame: frame(),
       selection: editorSelection(),
@@ -155,7 +155,10 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
       caret: caretLook(),
     });
     // The IME anchors its candidate window to the sink, so it stays put until the composition is over.
-    if (state.ime.phase === "idle") sink.moveTo(caret, state.doc.resolved.em);
+    if (state.ime.phase === "idle") {
+      const { key, em, linePitch } = state.doc.resolved;
+      sink.moveTo(sinkPlace(caret, key.direction, linePitch, visible), em);
+    }
   }
 
   function announce(change: SheetChange): void {

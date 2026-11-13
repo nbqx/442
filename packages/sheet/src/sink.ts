@@ -1,4 +1,4 @@
-import type { Rect } from "@non-standardworld/stone-engine.js";
+import type { Direction, Point, Rect } from "@non-standardworld/stone-engine.js";
 import type { SinkSelection, Snapshot } from "./edit";
 import { CLASS } from "./style";
 
@@ -15,10 +15,28 @@ export interface Sink {
   reset(text: string): void;
   focus(): void;
   hasFocus(): boolean;
-  /** Puts the 1 em box at the caret, so the IME candidate window opens next to it. */
-  moveTo(caret: Rect, em: number): void;
+  /** Puts the 1 em box where the IME should anchor its candidate window. */
+  moveTo(at: Point, em: number): void;
   on<K extends keyof HTMLElementEventMap>(type: K, listener: (event: HTMLElementEventMap[K]) => void): void;
   onSelectionChange(listener: () => void): void;
+}
+
+/**
+ * How many columns past the caret's column, in reading order, the sink sits in vertical writing. The
+ * OS opens the candidate window under the sink's box. At the caret that is on top of the composing
+ * string, which runs down the column from there.
+ */
+export const IME_COLUMN_OFFSET = 1;
+
+/**
+ * Where the sink's box goes on the surface for a drawn caret. In lrTb it is the caret. In tbRl it is
+ * IME_COLUMN_OFFSET columns to the left at the same height, and never left of `visible`, the part of
+ * the surface the window shows: a focused textarea outside the window would make the browser scroll
+ * to it, and the document's last column has no column beside it.
+ */
+export function sinkPlace(caret: Rect, direction: Direction, linePitch: number, visible: Rect): Point {
+  if (direction === "lrTb") return { x: caret.x, y: caret.y };
+  return { x: Math.max(caret.x - IME_COLUMN_OFFSET * linePitch, Math.min(caret.x, visible.x)), y: caret.y };
 }
 
 export function createSink(parent: HTMLElement, signal: AbortSignal): Sink {
@@ -60,10 +78,10 @@ export function createSink(parent: HTMLElement, signal: AbortSignal): Sink {
     hasFocus() {
       return doc.activeElement === element;
     },
-    moveTo(caret, em) {
+    moveTo(at, em) {
       element.style.fontSize = `${em}px`;
-      element.style.left = `${caret.x}px`;
-      element.style.top = `${caret.y}px`;
+      element.style.left = `${at.x}px`;
+      element.style.top = `${at.y}px`;
     },
     on(type, listener) {
       element.addEventListener(type, listener, { signal });
