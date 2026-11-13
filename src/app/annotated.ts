@@ -18,28 +18,30 @@ export interface Annotated<N extends NoteEntry = NoteEntry> {
 }
 
 /**
- * The file format.
+ * The file format: the notes are Markdown footnotes, and no other Markdown is read.
  *
  * A file is `body`, or `body + "\n\n" + block`. The block is the longest run of note lines that ends
  * the file, and it counts only when a blank line separates it from a body. One newline after the
- * block's last line is tolerated and dropped. A note line is `［注N］string：note`: N is ASCII digits,
- * and the string ends at the first `：` that no backslash precedes. In the string `\\`, `\：` and `\n`
- * stand for a backslash, a fullwidth colon and a newline, and the note is taken as written.
+ * block's last line is tolerated and dropped. A note line is `[^N]: string：note`: N is ASCII digits,
+ * one space follows the colon, and the string ends at the first `：` that no backslash precedes. In
+ * the string `\\`, `\：` and `\n` stand for a backslash, a fullwidth colon and a newline, and the note
+ * is taken as written.
  *
- * A note is recognised when its digits head exactly one line of the block and `［注N］` occurs
- * exactly once in the body. Its marker and its line leave the text. Everything else stays in the
- * text as it is: a marker with no line, a line with no marker, a number used twice on either side,
- * a block that is not at the end, and a file that is only a block, which has no body to hold a marker.
+ * A note is recognised when its digits head exactly one line of the block and `[^N]` occurs exactly
+ * once in the body. Its marker and its line leave the text. Everything else stays in the text as it
+ * is: a marker with no line, a line with no marker, a number used twice on either side, a block
+ * that is not at the end, and a file that is only a block, which has no body to hold a marker.
  *
  * A recognised note annotates `string` when the text before its marker ends with it. Otherwise the
  * note is kept with an empty range at the marker.
  */
-const MARKER = /［注(\d+)］/g;
-const LINE_HEAD = /^［注(\d+)］/;
+const MARKER = /\[\^(\d+)\]/g;
+const LINE_HEAD = /^\[\^(\d+)\]: /;
 const COLON = "：";
 const ESCAPES: Readonly<Record<string, string>> = { "\\": "\\", [COLON]: COLON, n: "\n" };
 
-const marker = (digits: string): string => `［注${digits}］`;
+const marker = (digits: string): string => `[^${digits}]`;
+const lineHead = (digits: string): string => `${marker(digits)}: `;
 
 function escapeString(text: string): string {
   return text.replace(/[\\：\n]/g, (ch) => (ch === "\n" ? "\\n" : `\\${ch}`));
@@ -159,7 +161,7 @@ interface Placed {
   readonly digits: string;
 }
 
-/** Numbers in reading order, passing over any number the text itself spells as `［注N］`, so the text's own marker is never taken for a note's. */
+/** Numbers in reading order, passing over any number the text itself spells as `[^N]`, so the text's own marker is never taken for a note's. */
 function placed(doc: Annotated): Placed[] {
   const taken = new Set([...doc.text.matchAll(MARKER)].map((m) => m[1] ?? ""));
   let n = 0;
@@ -182,7 +184,7 @@ export function writeAnnotated(doc: Annotated): string {
     copied = entry.range.end;
   }
   body += doc.text.slice(copied);
-  const block = notes.map(({ entry, digits }) => `${marker(digits)}${escapeString(doc.text.slice(entry.range.start, entry.range.end))}${COLON}${entry.note}`);
+  const block = notes.map(({ entry, digits }) => `${lineHead(digits)}${escapeString(doc.text.slice(entry.range.start, entry.range.end))}${COLON}${entry.note}`);
   return `${body}\n\n${block.join("\n")}`;
 }
 

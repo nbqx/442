@@ -1457,7 +1457,7 @@ try {
     await press("Backspace");
     const emptied = await inspect();
     check((await sheet("text()")) === "" && emptied.notes.length === 3 && emptied.notes.every((n) => n.start === 0 && n.end === 0), "deleting the whole text leaves every note attached, with an empty string", emptied.notes);
-    check((await marks()).lines.length === 0 && (await marks()).labels.length === 3 && (await fileText()) === "［注1］［注2］［注3］\n\n［注1］：ネコ科の動物。\n［注2］：この時点では。\n［注3］：学生のこと。他家に住み込んで勉強する若者。", "the emptied strings keep their numbers in the text and their notes in the file", await fileText());
+    check((await marks()).lines.length === 0 && (await marks()).labels.length === 3 && (await fileText()) === "[^1][^2][^3]\n\n[^1]: ：ネコ科の動物。\n[^2]: ：この時点では。\n[^3]: ：学生のこと。他家に住み込んで勉強する若者。", "the emptied strings keep their numbers in the text and their notes in the file", await fileText());
     await press("z", "meta");
     const restored = await inspect();
     check(js(restored.notes.map((n) => [n.start, n.end])) === js(shifted.notes.map((n) => [n.start, n.end])) && (await sheet("text()")) === shiftedText, "undoing the deletion restores the text and puts every anchor back on its string", restored.notes);
@@ -1512,7 +1512,7 @@ try {
     check(!plainRows.includes("注釈を削除") && !plainRows.includes("注釈を作成"), "the menu on plain text with no selection has no note row", plainRows);
     await closeAll("Esc closes the menu on plain text");
 
-    const EXPECTED = `${TEXT.slice(0, cat + 1)}［注1］${TEXT.slice(cat + 1, student + 2)}［注2］${TEXT.slice(student + 2)}\n\n［注1］猫：ネコ科の動物。\n［注2］書生：学生のこと。他家に住み込んで勉強する若者。`;
+    const EXPECTED = `${TEXT.slice(0, cat + 1)}[^1]${TEXT.slice(cat + 1, student + 2)}[^2]${TEXT.slice(student + 2)}\n\n[^1]: 猫：ネコ科の動物。\n[^2]: 書生：学生のこと。他家に住み込んで勉強する若者。`;
     await evaluate(`window.showSaveFilePicker = async () => ({ name: "注釈.txt", getFile: async () => new File([], "注釈.txt"), createWritable: async () => ({ write: async (b) => { window.__savedText = new TextDecoder().decode(b); }, close: async () => {} }) })`);
     await press("s", "meta", "shift");
     await waitFor("typeof window.__savedText === 'string' && document.title === '注釈.txt'", "別名で保存 writes the annotated document and clears the unsaved mark");
@@ -1525,8 +1525,8 @@ try {
     const raw = await sheet("text()");
     const rawCaret = await sheet("selection()");
     check(raw === EXPECTED && (await evaluate("document.querySelector('#notes').hidden")) && Math.abs((await rectOf("#sheet")).height - HEIGHT) < 0.5, "縦組 shows the file as it is, markers and notes block included, in one tier that fills the window", raw.slice(-60));
-    check(rawCaret.head === student + 2 + 2 * "［注1］".length && (await evaluate("document.title")) === "注釈.txt", "the caret is at the same place in the text, after the string's marker, and the switch did not mark the document unsaved", rawCaret);
-    check((await evaluate(`document.querySelectorAll("#sheet .mms-mark, #sheet .mms-mark-label").length`)) === 0 && (await glyphText()).includes("猫［注1］"), "in 縦組 the markers are drawn as ordinary text and nothing is drawn beside it", null);
+    check(rawCaret.head === student + 2 + 2 * "[^1]".length && (await evaluate("document.title")) === "注釈.txt", "the caret is at the same place in the text, after the string's marker, and the switch did not mark the document unsaved", rawCaret);
+    check((await evaluate(`document.querySelectorAll("#sheet .mms-mark, #sheet .mms-mark-label").length`)) === 0 && (await glyphText()).includes("猫[^1]"), "in 縦組 the markers are drawn as ordinary text and nothing is drawn beside it", null);
     await frames(3);
     await shot("tate-raw-markers");
 
@@ -1558,9 +1558,9 @@ try {
     await press("z", "meta");
     check((await sheet("text()")) === "注のない文章", "undo across the two switches takes back the last entry typed before them", await sheet("text()"));
 
-    await evaluate(`window.__memoFile.open(${js("猫［注1］と書いた。\n\n［注1］猫：ねこ\n［注2］犬：いぬ")})`);
+    await evaluate(`window.__memoFile.open(${js("猫[^1]と書いた。\n\n[^1]: 猫：ねこ\n[^2]: 犬：いぬ")})`);
     const partial = await inspect();
-    check((await sheet("text()")) === "猫と書いた。\n\n［注2］犬：いぬ" && partial.notes.length === 1 && (await fileText()) === "猫［注1］と書いた。\n\n［注2］犬：いぬ\n\n［注1］猫：ねこ", "opening a file in なんクリ parses it, and a note line with no marker stays in the text", [await sheet("text()"), await fileText()]);
+    check((await sheet("text()")) === "猫と書いた。\n\n[^2]: 犬：いぬ" && partial.notes.length === 1 && (await fileText()) === "猫[^1]と書いた。\n\n[^2]: 犬：いぬ\n\n[^1]: 猫：ねこ", "opening a file in なんクリ parses it, and a note line with no marker stays in the text", [await sheet("text()"), await fileText()]);
 
     {
       const tail = TEXT.length - 2;
@@ -1590,7 +1590,7 @@ try {
       await click((lastNote.left + lastNote.right) / 2, HEIGHT * 0.7 + 60);
       await waitFor("window.__memoNotes().editing !== null", "a click puts the caret in the last note before the mode is left");
       await pickMode("縦組");
-      check((await focusInText()) && (await sheet("text()")).endsWith("右へ寄る。") && (await sheet("text()")).includes("［注2］"), "leaving なんクリ with the caret in a note writes the file's text into the sheet and gives the caret to the text", (await sheet("text()")).slice(-30));
+      check((await focusInText()) && (await sheet("text()")).endsWith("右へ寄る。") && (await sheet("text()")).includes("[^2]"), "leaving なんクリ with the caret in a note writes the file's text into the sheet and gives the caret to the text", (await sheet("text()")).slice(-30));
       await pickMode("なんクリ");
       check((await inspect()).notes.length === 2, "and the notes come back on returning", await inspect());
     }

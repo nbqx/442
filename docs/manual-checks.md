@@ -98,3 +98,31 @@ readable text.
 
 Expected: the list opens within a second or two and shows installed Japanese families first.
 Every family in the list changes the text when you choose it. Write down a family that does not.
+
+## 10. なんクリ and its footnotes
+
+1. Open the settings and choose モード > なんクリ.
+2. Type `吾輩は猫である。名前はまだ無い。`. Select `猫`, right click it and choose 注釈を作成.
+3. Type `飼い主は苦沙弥先生。` with the Japanese input method, then press Return.
+4. Select `無い`, choose 注釈を作成, type `この時点では。` and press Return.
+5. Scroll the text with the wheel or the trackpad, over the upper tier and over the lower tier.
+6. Save with Cmd+S and read the file with `cat`.
+7. Choose モード > 縦組, then モード > なんクリ again.
+8. Right click the second note and choose 注釈を削除.
+
+Expected: the window has two tiers, the text in the upper 70 % and the notes below a pale rule.
+After step 2 a thin line runs beside `猫` with a small 1 after it, no character of the text moves,
+and the caret is in an empty note under that column. The candidate window in step 3 opens beside
+the note, not over it. Return puts the caret back in the text just after `猫`. The second note
+sits to the left of the first and does not overlap it. In step 5 the notes move with the text.
+The file from step 6 is
+
+```
+吾輩は猫[^1]である。名前はまだ無い[^2]。
+
+[^1]: 猫：飼い主は苦沙弥先生。
+[^2]: 無い：この時点では。
+```
+
+In step 7 縦組 shows that same text, markers and footnote lines included, and なんクリ shows the
+two notes again. After step 8 the second line and its number are gone and the text is unchanged.

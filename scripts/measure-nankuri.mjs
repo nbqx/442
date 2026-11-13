@@ -102,7 +102,7 @@ function documentText() {
   return paragraphs.join("\n").slice(0, CHARACTERS);
 }
 
-/** The file with a marker every CHARACTERS / NOTES characters and a block of NOTES lines. */
+/** The file with a footnote marker every CHARACTERS / NOTES characters and a block of NOTES lines. */
 function annotatedFile(text) {
   const step = Math.floor(text.length / NOTES);
   let body = "";
@@ -111,9 +111,9 @@ function annotatedFile(text) {
     const from = n * step;
     let end = from + 12;
     while (text.slice(end - 2, end).includes("\n")) end += 1;
-    body += `${text.slice(n === 0 ? 0 : (n - 1) * step + 12 + extra[n - 1], end)}［注${n + 1}］`;
+    body += `${text.slice(n === 0 ? 0 : (n - 1) * step + 12 + extra[n - 1], end)}[^${n + 1}]`;
     extra[n] = end - from - 12;
-    lines.push(`［注${n + 1}］${text.slice(end - 2, end)}：${n % 3 === 0 ? "この語についての少し長い注釈。二行目に続くほどの長さがある。" : "短い注。"}`);
+    lines.push(`[^${n + 1}]: ${text.slice(end - 2, end)}：${n % 3 === 0 ? "この語についての少し長い注釈。二行目に続くほどの長さがある。" : "短い注。"}`);
   }
   body += text.slice((NOTES - 1) * step + 12 + extra[NOTES - 1]);
   return `${body}\n\n${lines.join("\n")}`;
