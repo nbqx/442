@@ -1,7 +1,8 @@
 import { layoutText, type Rect, type StoneContext } from "@non-standardworld/stone-engine.js";
 import { describe, expect, test } from "vitest";
-import { lineOriginOf, type DocLayout } from "../src/layout-store";
-import { GridMeasurer } from "../src/paper";
+import { DEFAULT_APPEARANCE } from "../src/appearance";
+import { LayoutStore, lineOriginOf, type DocLayout } from "../src/layout-store";
+import { GridMeasurer, resolveLayout } from "../src/paper";
 import { DIRECTIONS, GENKO, PLAIN, place, real, resolve } from "./fixtures";
 
 const LONG =
@@ -43,41 +44,50 @@ function expectRectsClose(actual: Rect, expected: Rect): void {
   expect(actual.height).toBeCloseTo(expected.height, 6);
 }
 
+function expectSameAsWholeText(text: string, doc: DocLayout): void {
+  const whole = wholeText(text, doc);
+  const { linePitch } = doc.resolved;
+
+  let next = 0;
+  let firstLine = 0;
+  doc.paragraphs.forEach((paragraph, para) => {
+    const { ctx, lineCount } = paragraph.layout;
+    expect(paragraph.blockStart).toBeCloseTo(firstLine * linePitch, 6);
+
+    for (const run of ctx.runs) {
+      const expected = whole.runs[next++];
+      expect(run.char).toBe(expected.char);
+      expect(run.line + firstLine).toBe(expected.line);
+      expectRectsClose(placed(run.frame, doc, para, whole), expected.frame);
+    }
+
+    firstLine += lineCount;
+    if (para < doc.paragraphs.length - 1) {
+      const newline = whole.runs[next++];
+      expect(newline.char).toBe("\n");
+      expect(newline.line).toBe(firstLine - 1);
+    }
+  });
+
+  expect(next).toBe(whole.runs.length);
+  expect(firstLine).toBe(whole.lineCount);
+  expect(doc.blockTotal).toBeCloseTo(whole.lineCount * linePitch, 6);
+}
+
 describe.each(DIRECTIONS)("paragraph layout equals whole-text layout, %s", (direction) => {
   describe.each([
     ["plain", PLAIN],
     ["genkō", GENKO],
   ] as const)("%s paper", (_name, paper) => {
     test.each(TEXTS)("%s", (_title, text) => {
-      const doc = place(text, direction, paper);
-      const whole = wholeText(text, doc);
-      const { linePitch } = doc.resolved;
-
-      let next = 0;
-      let firstLine = 0;
-      doc.paragraphs.forEach((paragraph, para) => {
-        const { ctx, lineCount } = paragraph.layout;
-        expect(paragraph.blockStart).toBeCloseTo(firstLine * linePitch, 6);
-
-        for (const run of ctx.runs) {
-          const expected = whole.runs[next++];
-          expect(run.char).toBe(expected.char);
-          expect(run.line + firstLine).toBe(expected.line);
-          expectRectsClose(placed(run.frame, doc, para, whole), expected.frame);
-        }
-
-        firstLine += lineCount;
-        if (para < doc.paragraphs.length - 1) {
-          const newline = whole.runs[next++];
-          expect(newline.char).toBe("\n");
-          expect(newline.line).toBe(firstLine - 1);
-        }
-      });
-
-      expect(next).toBe(whole.runs.length);
-      expect(firstLine).toBe(whole.lineCount);
-      expect(doc.blockTotal).toBeCloseTo(whole.lineCount * linePitch, 6);
+      expectSameAsWholeText(text, place(text, direction, paper));
     });
+  });
+
+  test("at the default size and line gap, where the line pitch is not a whole pixel", () => {
+    const resolved = resolveLayout({ ...DEFAULT_APPEARANCE, direction }, { width: 520, height: 520 }, 0);
+    expect(Number.isInteger(resolved.linePitch)).toBe(false);
+    for (const [, text] of TEXTS) expectSameAsWholeText(text, new LayoutStore(real).place(text, resolved));
   });
 });
 
