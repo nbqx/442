@@ -1,7 +1,8 @@
 import { describe, expect, test } from "vitest";
 import { LayoutStore, offsetOfPos, posOfOffset } from "../src/layout-store";
 import { offset } from "../src/text";
-import { DIRECTIONS, GENKO, PLAIN, place, real, resolve } from "./fixtures";
+import { appearance, DIRECTIONS, place, real, resolve } from "./fixtures";
+import { resolveLayout } from "../src/resolve-layout";
 
 const FAMILY = "👨‍👩‍👧";
 const TEXT = `a𠮷b${FAMILY}c\néx\n\nがき12`;
@@ -19,11 +20,8 @@ function graphemeBoundaries(text: string): Set<number> {
 }
 
 describe.each(DIRECTIONS)("offsets and run positions, %s", (direction) => {
-  test.each([
-    ["plain", PLAIN],
-    ["genkō", GENKO],
-  ] as const)("every grapheme boundary survives the round trip on %s paper", (_name, paper) => {
-    const doc = place(TEXT, direction, paper);
+  test("every grapheme boundary survives the round trip", () => {
+    const doc = place(TEXT, direction);
     const boundaries = graphemeBoundaries(TEXT);
     expect(boundaries.size).toBeLessThan(TEXT.length + 1);
 
@@ -67,7 +65,7 @@ describe.each(DIRECTIONS)("offsets and run positions, %s", (direction) => {
 });
 
 describe.each(DIRECTIONS)("the paragraph cache, %s", (direction) => {
-  const resolved = resolve(direction, PLAIN);
+  const resolved = resolve(direction);
 
   test("an edit lays out only the paragraph it touched", () => {
     const store = new LayoutStore(real);
@@ -82,10 +80,11 @@ describe.each(DIRECTIONS)("the paragraph cache, %s", (direction) => {
   test("a different layout lays out every paragraph again", () => {
     const store = new LayoutStore(real);
     const before = store.place("一段落\n二段落", resolved);
-    const after = store.place("一段落\n二段落", resolve(direction, GENKO));
+    const larger = resolveLayout({ ...appearance(direction), size: 12 }, { width: 160, height: 160 }, 0);
+    const after = store.place("一段落\n二段落", larger);
 
     expect(after.paragraphs[0].layout).not.toBe(before.paragraphs[0].layout);
-    expect(after.paragraphs[0].layout.ctx.punctuationMode).toBe("whole");
+    expect(after.paragraphs[0].layout.ctx.adjustFontSize).toBe(12);
   });
 
   test("paragraphs stack along the block axis by their line counts", () => {

@@ -5,7 +5,7 @@ import { offset, range, stamp, type Affinity, type EditorSelection, type MotionM
 import { DIRECTIONS, place } from "./fixtures";
 
 /*
- * Plain paper, 10 px em, 15 px line pitch, 12 em per line. Full-width text without punctuation fills
+ * 10 px em, 15 px line pitch, 12 em per line. Full-width text without punctuation fills
  * a line exactly, so every edge is a multiple of 10 along the line and of 15 across lines. The same
  * logical numbers hold in both directions.
  */

@@ -25,10 +25,6 @@ export interface SuspendToken {
 }
 
 export interface SheetInfo {
-  /** Sheets used on genkō paper, null on plain paper. */
-  readonly sheets: number | null;
-  /** true when the window forced genkō cells below the chosen size. */
-  readonly shrunk: boolean;
   readonly canUndo: boolean;
   readonly canRedo: boolean;
   readonly composing: boolean;
