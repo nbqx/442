@@ -503,15 +503,14 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
   });
   resizeObserver.observe(container);
 
-  container.ownerDocument.fonts.addEventListener(
-    "loadingdone",
-    () => {
-      measurer.invalidate();
-      state = { ...state, fontEpoch: state.fontEpoch + 1 };
-      sync();
-    },
-    { signal },
-  );
+  // WebKit drops a FontFaceSet no script holds, and its listeners with it, so destroy() holds it.
+  const fontSet = container.ownerDocument.fonts;
+  const onFontsLoaded = (): void => {
+    measurer.invalidate();
+    state = { ...state, fontEpoch: state.fontEpoch + 1 };
+    sync();
+  };
+  fontSet.addEventListener("loadingdone", onFontsLoaded);
 
   draw();
 
@@ -628,6 +627,7 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
       if (state.refining !== null) view.clearTimeout(state.refining);
       abandonComposition();
       lifetime.abort();
+      fontSet.removeEventListener("loadingdone", onFontsLoaded);
       resizeObserver.disconnect();
       listeners.clear();
       painter.destroy();
