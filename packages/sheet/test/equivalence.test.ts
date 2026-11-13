@@ -3,7 +3,7 @@ import { describe, expect, test } from "vitest";
 import { DEFAULT_APPEARANCE } from "../src/appearance";
 import { LayoutStore, lineOriginOf, type DocLayout } from "../src/layout-store";
 import { resolveLayout } from "../src/resolve-layout";
-import { ALIGNS, DIRECTIONS, place, real } from "./fixtures";
+import { COMPOSITIONS, DIRECTIONS, place, real } from "./fixtures";
 
 const LONG =
   "吾輩は猫である。名前はまだ無い。どこで生れたかとんと見当がつかぬ。「何でも薄暗い」じめじめした所で、" +
@@ -76,9 +76,9 @@ function expectSameAsWholeText(text: string, doc: DocLayout): void {
 }
 
 describe.each(DIRECTIONS)("paragraph layout equals whole-text layout, %s", (direction) => {
-  describe.each(ALIGNS)("aligned %s", (align) => {
+  describe.each(COMPOSITIONS)("%s", (_name, overrides) => {
     test.each(TEXTS)("%s", (_title, text) => {
-      expectSameAsWholeText(text, place(text, direction, align));
+      expectSameAsWholeText(text, place(text, direction, overrides));
     });
   });
 

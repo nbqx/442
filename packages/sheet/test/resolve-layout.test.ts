@@ -19,6 +19,9 @@ describe("the layout hash", () => {
     ["size", plainLrTb, { ...plainLrTb, size: 20 }],
     ["alignment", plainLrTb, { ...plainLrTb, align: "center" }],
     ["alignment in tbRl", plainTbRl, { ...plainTbRl, align: "end" }],
+    ["kinsoku", plainLrTb, { ...plainLrTb, kinsoku: false }],
+    ["punctuation", plainLrTb, { ...plainLrTb, punctuation: "full" }],
+    ["no line cap", plainLrTb, { ...plainLrTb, maxInlineEm: null }],
     ["line gap", plainLrTb, { ...plainLrTb, lineGap: 1 }],
   ])("changes with %s", (_field, before, after) => {
     expect(hash(after)).not.toBe(hash(before));
@@ -77,10 +80,50 @@ describe("alignment", () => {
     expect(resolveLayout({ ...plainTbRl, align }, WIDE, 0).key.options.textAlign).toBe(textAlign);
   });
 
-  test("kinsoku and stone's punctuation squeezing stay on under every alignment", () => {
+  test("kinsoku and contextual punctuation are the defaults under every alignment", () => {
     for (const align of ["justify", "start", "center", "end"] as const) {
       const { options } = resolveLayout({ ...plainLrTb, align }, WIDE, 0).key;
       expect(options).toMatchObject({ kinsoku: true, punctuationMode: "stone" });
     }
+  });
+});
+
+describe("kinsoku and punctuation settings", () => {
+  test.each([
+    ["contextual", "stone"],
+    ["full", "whole"],
+    ["half", "half"],
+  ] as const)("%s punctuation is stone's %s", (punctuation, punctuationMode) => {
+    expect(resolveLayout({ ...plainLrTb, punctuation }, WIDE, 0).key.options.punctuationMode).toBe(punctuationMode);
+  });
+
+  test("kinsoku off reaches stone", () => {
+    expect(resolveLayout({ ...plainLrTb, kinsoku: false }, WIDE, 0).key.options.kinsoku).toBe(false);
+  });
+
+  test("word division stays on whatever the settings", () => {
+    const { options } = resolveLayout({ ...plainLrTb, kinsoku: false, punctuation: "full" }, WIDE, 0).key;
+    expect(options.dividesByWords ?? true).toBe(true);
+  });
+});
+
+describe("line length", () => {
+  test("a cap narrower than the window wins", () => {
+    expect(resolveLayout({ ...plainLrTb, size: 10, maxInlineEm: 20 }, { width: 1000, height: 500 }, 0).key.lineLength).toBe(200);
+    expect(resolveLayout({ ...plainTbRl, size: 10, maxColumnEm: 20 }, { width: 1000, height: 500 }, 0).key.lineLength).toBe(200);
+  });
+
+  test("a window narrower than the cap wins, floored to whole em", () => {
+    expect(resolveLayout({ ...plainLrTb, size: 10, maxInlineEm: 40 }, { width: 295, height: 500 }, 0).key.lineLength).toBe(250);
+    expect(resolveLayout({ ...plainTbRl, size: 10, maxColumnEm: 30 }, { width: 500, height: 295 }, 0).key.lineLength).toBe(250);
+  });
+
+  test("no cap fills the window between the margins", () => {
+    expect(resolveLayout({ ...plainLrTb, size: 10, maxInlineEm: null }, { width: 1000, height: 500 }, 0).key.lineLength).toBe(960);
+    expect(resolveLayout({ ...plainTbRl, size: 10, maxColumnEm: null }, { width: 1000, height: 500 }, 0).key.lineLength).toBe(460);
+  });
+
+  test("the line is at least one em in a window smaller than the margins", () => {
+    expect(resolveLayout({ ...plainLrTb, size: 10 }, { width: 5, height: 5 }, 0).key.lineLength).toBe(10);
   });
 });

@@ -28,22 +28,22 @@ describe.each(DIRECTIONS)("kinsoku, %s", (direction) => {
   describe.each(ALIGNS)("aligned %s", (align) => {
     test.each(NOT_STARTING)("a line never starts with %s", (char) => {
       for (const fill of FILL_LENGTHS) {
-        const doc = place(`${"あ".repeat(fill)}${char}いいい`, direction, align);
+        const doc = place(`${"あ".repeat(fill)}${char}いいい`, direction, { align });
         for (const line of lines(doc)) expect(line[0].char).not.toBe(char);
       }
     });
 
     test.each(NOT_ENDING)("a line never ends with %s", (char) => {
       for (const fill of FILL_LENGTHS) {
-        const doc = place(`${"あ".repeat(fill)}${char}いいい`, direction, align);
+        const doc = place(`${"あ".repeat(fill)}${char}いいい`, direction, { align });
         for (const line of lines(doc).slice(0, -1)) expect(line[line.length - 1].char).not.toBe(char);
       }
-      expect(lines(place(`${"あ".repeat(11)}${char}いいい`, direction, align)).length).toBe(2);
+      expect(lines(place(`${"あ".repeat(11)}${char}いいい`, direction, { align })).length).toBe(2);
     });
 
     test.each(["……", "——"])("%s is not split across lines", (pair) => {
       for (const fill of FILL_LENGTHS) {
-        const doc = place(`${"あ".repeat(fill)}${pair}いいい`, direction, align);
+        const doc = place(`${"あ".repeat(fill)}${pair}いいい`, direction, { align });
         const holding = lines(doc).filter((line) => line.some((run) => run.char === pair[0]));
         expect(holding.length).toBe(1);
         expect(holding[0].filter((run) => run.char === pair[0]).length).toBe(2);
@@ -53,7 +53,7 @@ describe.each(DIRECTIONS)("kinsoku, %s", (direction) => {
 });
 
 describe.each(DIRECTIONS)("punctuation squeezing, %s", (direction) => {
-  const doc = place("あ。」「い」、（う）", direction, "start");
+  const doc = place("あ。」「い」、（う）", direction, { align: "start" });
   const runs = doc.paragraphs[0].layout.ctx.runs;
 
   test("consecutive punctuation is set half-width where two blanks would meet", () => {
@@ -74,7 +74,7 @@ describe.each(DIRECTIONS)("punctuation squeezing, %s", (direction) => {
   });
 
   test("an opening bracket at a line start is half-width and flush with the line start", () => {
-    const wrapped = place(`${"あ".repeat(11)}「いい`, direction, "start");
+    const wrapped = place(`${"あ".repeat(11)}「いい`, direction, { align: "start" });
     const second = lines(wrapped)[1];
     expect(second[0].char).toBe("「");
     expect(along(wrapped, second[0])).toEqual({ start: 0, size: 5 });
@@ -82,11 +82,38 @@ describe.each(DIRECTIONS)("punctuation squeezing, %s", (direction) => {
   });
 
   test("punctuation at the end of a wrapped line is half-width, so the line ends flush", () => {
-    const wrapped = place(`${"あ".repeat(11)}、${"い".repeat(5)}`, direction, "start");
+    const wrapped = place(`${"あ".repeat(11)}、${"い".repeat(5)}`, direction, { align: "start" });
     const first = lines(wrapped)[0];
     const last = first[first.length - 1];
     expect(last.char).toBe("、");
     expect(along(wrapped, last).size).toBe(5);
     expect(caretRect(wrapped, offset(12), "upstream").inline).toBe(along(wrapped, last).start + 5);
+  });
+});
+
+describe.each(DIRECTIONS)("kinsoku and punctuation settings, %s", (direction) => {
+  const MARKS = "あ。」「い」、（う）";
+  const sizes = (doc: DocLayout): number[] => doc.paragraphs[0].layout.ctx.runs.map((run) => along(doc, run).size);
+
+  test("with kinsoku off 。 may start a line", () => {
+    const text = `${"あ".repeat(12)}。いいい`;
+    expect(lines(place(text, direction, { kinsoku: false }))[1][0].char).toBe("。");
+    expect(lines(place(text, direction))[1][0].char).not.toBe("。");
+  });
+
+  test("full gives every punctuation mark one em", () => {
+    expect(sizes(place(MARKS, direction, { punctuation: "full", align: "start" }))).toEqual(Array(10).fill(10));
+  });
+
+  test("half squeezes every punctuation mark", () => {
+    expect(sizes(place(MARKS, direction, { punctuation: "half", align: "start" }))).toEqual([
+      10, 5, 5, 5, 10, 5, 5, 5, 10, 5,
+    ]);
+  });
+
+  test.each(["full", "half"] as const)("the caret follows the frames under %s punctuation", (punctuation) => {
+    const doc = place(MARKS, direction, { punctuation, align: "start" });
+    const runs = doc.paragraphs[0].layout.ctx.runs;
+    runs.forEach((run, i) => expect(caretRect(doc, offset(i), "downstream").inline).toBe(along(doc, run).start));
   });
 });

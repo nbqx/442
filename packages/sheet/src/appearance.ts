@@ -9,6 +9,9 @@ export interface TypeChoice {
 /** Applies to every line of the document. In tbRl start is the top of the column and end is the bottom. */
 export type Align = "justify" | "start" | "center" | "end";
 
+/** How wide a punctuation mark is set: by its neighbours (stone's squeezing), always one em, or always half. */
+export type Punctuation = "contextual" | "full" | "half";
+
 export interface Appearance {
   readonly direction: Direction;
   readonly type: TypeChoice;
@@ -17,10 +20,13 @@ export interface Appearance {
   /** The empty band between consecutive lines (lrTb) or columns (tbRl), in em. */
   readonly lineGap: number;
   readonly align: Align;
-  /** Cap on line length in lrTb, in em. */
-  readonly maxInlineEm: number;
-  /** Cap on column length in tbRl, in em. */
-  readonly maxColumnEm: number;
+  /** Line-start and line-end prohibition rules. */
+  readonly kinsoku: boolean;
+  readonly punctuation: Punctuation;
+  /** Cap on line length in lrTb, in em. null fills the window between the margins. */
+  readonly maxInlineEm: number | null;
+  /** Cap on column length in tbRl, in em. null fills the window between the margins. */
+  readonly maxColumnEm: number | null;
 }
 
 export const SIZE_STEPS: readonly number[] = [12, 13, 14, 15, 16, 18, 20, 22, 24, 28, 32, 40];
@@ -39,6 +45,8 @@ export const DEFAULT_APPEARANCE: Appearance = {
   size: 18,
   lineGap: 0.9,
   align: "justify",
+  kinsoku: true,
+  punctuation: "contextual",
   maxInlineEm: 40,
   maxColumnEm: 30,
 };

@@ -6,18 +6,29 @@ import { resolveLayout, type ResolvedLayout } from "../src/resolve-layout";
 export const DIRECTIONS: readonly Direction[] = ["lrTb", "tbRl"];
 export const ALIGNS: readonly Align[] = ["justify", "start", "center", "end"];
 
+/** Every setting that changes how a line is composed, one at a time away from the defaults. */
+export const COMPOSITIONS: readonly (readonly [string, Partial<Appearance>])[] = [
+  ["the defaults", {}],
+  ["aligned start", { align: "start" }],
+  ["aligned center", { align: "center" }],
+  ["aligned end", { align: "end" }],
+  ["full-width punctuation", { punctuation: "full" }],
+  ["half-width punctuation", { punctuation: "half" }],
+  ["kinsoku off", { kinsoku: false }],
+];
+
 export const real = new FixedMeasurer();
 
 /** 10 px em with a 0.5 em gap, so a line pitch is 15 px. */
-export function appearance(direction: Direction, align: Align = "justify"): Appearance {
-  return { ...DEFAULT_APPEARANCE, direction, align, size: 10, lineGap: 0.5 };
+export function appearance(direction: Direction, overrides: Partial<Appearance> = {}): Appearance {
+  return { ...DEFAULT_APPEARANCE, direction, size: 10, lineGap: 0.5, ...overrides };
 }
 
 /** The viewport leaves 12 em per line. */
-export function resolve(direction: Direction, align: Align = "justify"): ResolvedLayout {
-  return resolveLayout(appearance(direction, align), { width: 160, height: 160 }, 0);
+export function resolve(direction: Direction, overrides: Partial<Appearance> = {}): ResolvedLayout {
+  return resolveLayout(appearance(direction, overrides), { width: 160, height: 160 }, 0);
 }
 
-export function place(text: string, direction: Direction, align: Align = "justify"): DocLayout {
-  return new LayoutStore(real).place(text, resolve(direction, align));
+export function place(text: string, direction: Direction, overrides: Partial<Appearance> = {}): DocLayout {
+  return new LayoutStore(real).place(text, resolve(direction, overrides));
 }

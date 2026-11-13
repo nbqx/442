@@ -1,5 +1,11 @@
-import { DEFAULT_FONTS, type Direction, type StoneOptions, type TextAlign } from "@non-standardworld/stone-engine.js";
-import type { Align, Appearance, TypeChoice } from "./appearance";
+import {
+  DEFAULT_FONTS,
+  type Direction,
+  type PunctuationMode,
+  type StoneOptions,
+  type TextAlign,
+} from "@non-standardworld/stone-engine.js";
+import type { Align, Appearance, Punctuation, TypeChoice } from "./appearance";
 
 /** Blank band on each side of the line, in em of Appearance.size. */
 export const MARGIN_EM = 2;
@@ -39,6 +45,12 @@ const TEXT_ALIGN: Readonly<Record<Align, TextAlign>> = {
   end: "trailing",
 };
 
+const PUNCTUATION_MODE: Readonly<Record<Punctuation, PunctuationMode>> = {
+  contextual: "stone",
+  full: "whole",
+  half: "half",
+};
+
 /** Where a line with no character puts its caret, as a fraction of the line length. */
 const EMPTY_LINE_ANCHOR: Readonly<Record<Align, number>> = { justify: 0, start: 0, center: 0.5, end: 1 };
 
@@ -66,7 +78,8 @@ export function resolveLayout(
   const em = a.size;
   const margin = MARGIN_EM * em;
   const available = (a.direction === "lrTb" ? viewport.width : viewport.height) - 2 * margin;
-  const cap = (a.direction === "lrTb" ? a.maxInlineEm : a.maxColumnEm) * em;
+  const capEm = a.direction === "lrTb" ? a.maxInlineEm : a.maxColumnEm;
+  const cap = capEm === null ? Infinity : capEm * em;
   const lineHeightScale = 1 + a.lineGap;
   // Whole em, so full lines end flush.
   const lineLength = Math.max(1, Math.floor(Math.min(available, cap) / em)) * em;
@@ -75,12 +88,12 @@ export function resolveLayout(
     lineLength,
     options: {
       textAlign: TEXT_ALIGN[a.align],
-      punctuationMode: "stone",
+      punctuationMode: PUNCTUATION_MODE[a.punctuation],
       fonts: fontsOf(a.type),
       direction: a.direction,
       fontSize: em,
       lineHeightScale,
-      kinsoku: true,
+      kinsoku: a.kinsoku,
     },
     fontEpoch,
   };
