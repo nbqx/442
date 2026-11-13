@@ -193,6 +193,14 @@ A second spike measures the details this rests on: which textarea style causes t
 
 ## Implementation reconciliation
 
+Recorded when the app was moved onto the real core.
+
+- `TypeChoice` carries `fallback: "serif" | "sans-serif"` next to the family name. The core still receives family names only and appends the chain for the class: stone's Gothic chain for sans-serif, and `"Noto Serif CJK JP", "Noto Serif JP", "Yu Mincho", YuMincho, serif` for serif. The app's default type is `{ japanese: "Hiragino Mincho ProN", fallback: "serif" }`.
+- `GAP_STEPS` calls 0.9 em standard, matching the default line gap.
+- The handle has `caretRect()`, the drawn caret in viewport coordinates. The menu opens below it on Mod+K and Mod+F.
+- The core exports `isSheetKey(stroke, platform)`. The app registers a chord only when the sheet does not act on it, so off macOS 新規 has no shortcut, because Ctrl+N is the sheet's next-line key.
+- The app cancels the mousedown of a right click or Ctrl+click on the sheet, so focus never leaves the textarea for the menu's press. Without this, a right click during a composition committed it and left focus on the body.
+
 ## Open questions and risks
 
 - Can a 1em `wrap=off` textarea at the caret keep the IME candidate window next to our caret in WKWebView and WebKitGTK (IBus, Fcitx)? In particular, does a `vertical-rl` textarea make the OS lay the window out for vertical text? I could not verify this by reading.
