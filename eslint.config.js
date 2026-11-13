@@ -19,5 +19,5 @@ export default tseslint.config(
     files: ["src/host/**/*.ts"],
     rules: { "no-restricted-imports": ["error", { patterns: [coreInternals] }] },
   },
-  { files: ["scripts/**/*.mjs"], languageOptions: { globals: { process: "readonly", console: "readonly", fetch: "readonly", WebSocket: "readonly", setTimeout: "readonly", URL: "readonly" } } },
+  { files: ["scripts/**/*.mjs"], languageOptions: { globals: { process: "readonly", Buffer: "readonly", console: "readonly", fetch: "readonly", WebSocket: "readonly", setTimeout: "readonly", URL: "readonly" } } },
 );
