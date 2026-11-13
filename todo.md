@@ -99,3 +99,4 @@ layout + svgString + innerHTML の合計。約 450 字 3.7ms、約 5,400 字 40m
   - 届かない: Cmd+N, Cmd+O, Cmd+F, Opt+Cmd+F, Cmd+=, Cmd+-, Cmd+0, Ctrl+Cmd+F, Shift+Cmd+Z
   - 届く: Cmd+S, Shift+Cmd+S, Cmd+K, Cmd+Z, Cmd+A, Ctrl+A/E/N/P, Tab
 - 使うのはデスクトップアプリだけ。ブラウザ版のショートカットは直さない(ユーザーが決定)
+- 設定のスライダーを動かしたあと、ポインタの形が戻らない(ユーザーが実機で発見)。ポインタの捕捉をやめ、ドラッグ中だけページ全体に形を指定する形に変更。実機での再確認が必要

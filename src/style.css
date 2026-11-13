@@ -48,6 +48,7 @@ html, body { margin: 0; height: 100%; background: var(--paper); color: var(--ink
   height: calc(var(--k) * 30px); padding: 0 calc(var(--k) * 10px); background: var(--paper);
 }
 .setting[data-kind="continuous"] { cursor: ew-resize; }
+html[data-adjusting="true"], html[data-adjusting="true"] * { cursor: ew-resize !important; }
 .setting[data-kind="continuous"]:hover, .setting[data-held="true"], .setting[data-on="true"] { background: var(--tint); }
 .setting-name { width: 6.4em; flex: none; font-size: calc(var(--k) * 10.5px); letter-spacing: 0.06em; }
 .setting-value {

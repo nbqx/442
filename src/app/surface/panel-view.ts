@@ -126,19 +126,33 @@ export function createPanelView(parent: HTMLElement, events: PanelEvents): Panel
       row.addEventListener("pointerdown", (e) => {
         if (e.button !== 0) return;
         e.preventDefault();
-        row.setPointerCapture(e.pointerId);
+        const pointer = e.pointerId;
+        const view = row.ownerDocument.defaultView;
+        const root = row.ownerDocument.documentElement;
+        if (view === null || root.dataset.adjusting === "true") return;
+        // WKWebView keeps the captured row's cursor after a pointer capture ends, so the drag is
+        // followed on the window and the cursor is set for the whole page while it lasts.
+        const move = (ev: PointerEvent): void => {
+          if (ev.pointerId === pointer) events.move({ x: ev.clientX, y: ev.clientY }, ev.shiftKey);
+        };
+        const stop = (): void => {
+          view.removeEventListener("pointermove", move);
+          view.removeEventListener("pointerup", up);
+          view.removeEventListener("pointercancel", up);
+          view.removeEventListener("blur", stop);
+          delete root.dataset.adjusting;
+          events.release();
+        };
+        const up = (ev: PointerEvent): void => {
+          if (ev.pointerId === pointer) stop();
+        };
+        root.dataset.adjusting = "true";
+        view.addEventListener("pointermove", move);
+        view.addEventListener("pointerup", up);
+        view.addEventListener("pointercancel", up);
+        view.addEventListener("blur", stop);
         events.press(index, { x: e.clientX, y: e.clientY });
       });
-      row.addEventListener("pointermove", (e) => {
-        if (row.hasPointerCapture(e.pointerId)) events.move({ x: e.clientX, y: e.clientY }, e.shiftKey);
-      });
-      const end = (e: PointerEvent): void => {
-        if (!row.hasPointerCapture(e.pointerId)) return;
-        row.releasePointerCapture(e.pointerId);
-        events.release();
-      };
-      row.addEventListener("pointerup", end);
-      row.addEventListener("pointercancel", end);
       row.addEventListener(
         "wheel",
         (e) => {
