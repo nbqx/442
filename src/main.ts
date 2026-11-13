@@ -92,6 +92,15 @@ container.addEventListener(
   },
   { capture: true },
 );
+// The press that asks for the menu must not move focus off the sheet: during a composition the menu
+// stays shut, and a blur would commit the composition and leave the keyboard nowhere.
+container.addEventListener(
+  "mousedown",
+  (e) => {
+    if (e.button !== 0 || e.ctrlKey) e.preventDefault();
+  },
+  { capture: true },
+);
 container.addEventListener(
   "pointerdown",
   (e) => {
