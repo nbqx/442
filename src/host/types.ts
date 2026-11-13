@@ -18,6 +18,7 @@ export interface FileHost {
   saveAs(doc: DocText, suggestedName: string): Promise<FileRef | null>;
 }
 
+/** `family` is the name CSS is given and settings store. `displayName` is only ever shown. */
 export interface FontFamily {
   readonly family: string;
   readonly displayName: string;
@@ -27,6 +28,8 @@ export interface FontCatalog {
   list(): Promise<{ readonly families: readonly FontFamily[]; readonly source: "system" | "probed" }>;
   /** Whether a family renders differently from the fallback fonts, i.e. is installed. */
   has(family: string): boolean;
+  /** The name to show for a family: its Japanese name when known, else the family itself. */
+  labelOf(family: string): string;
 }
 
 export interface Host {

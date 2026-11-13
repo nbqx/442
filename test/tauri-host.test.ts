@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { decode } from "../src/host/codec";
 import { createTauriFiles, type FileEntry, type FileId, tauriFileCommands } from "../src/host/tauri";
-import { faceNeeded, familiesIn, orderEntries, parseFontEntries, type FaceId, type FontEntry } from "../src/host/tauri-fonts";
+import { createTauriFonts, faceNeeded, familiesIn, orderEntries, parseFontEntries, type FaceId, type FontEntry } from "../src/host/tauri-fonts";
 import type { DocText } from "../src/host/types";
 
 const doc = (text: string): DocText => ({ text, eol: "\n", encoding: "utf-8" });
@@ -79,9 +79,30 @@ describe("the desktop font list", () => {
     expect(needed("serif")).toBeNull();
   });
 
-  it("shows curated Japanese families first, then the rest by the name shown", () => {
-    expect(orderEntries(entries).map((f) => f.displayName)).toEqual(["ヒラギノ明朝 ProN", "游明朝体", "A-OTF A1明朝 Std", "Zapfino"]);
-    expect(orderEntries(entries)[1]).toEqual({ family: "YuMincho", displayName: "游明朝体" });
+  it("shows Japanese labels first in Japanese collation, keeping the drawing name beside each", () => {
+    expect(orderEntries(entries).map((f) => f.displayName)).toEqual(["A-OTF A1明朝 Std", "ヒラギノ明朝 ProN", "游明朝体", "Zapfino"]);
+    expect(orderEntries(entries)[2]).toEqual({ family: "YuMincho", displayName: "游明朝体" });
+  });
+
+  it("resolves a stored drawing name to its label once the list has come, and to itself before", async () => {
+    class InertObserver {
+      observe(): void {}
+    }
+    const restore = globalThis.MutationObserver;
+    globalThis.MutationObserver = InertObserver as unknown as typeof MutationObserver;
+    try {
+      let arrive: (list: readonly FontEntry[]) => void = () => undefined;
+      const listed = new Promise<readonly FontEntry[]>((resolve) => (arrive = resolve));
+      const root = { documentElement: { getAttribute: () => null, querySelectorAll: () => [] }, fonts: { add: () => undefined } } as unknown as Document;
+      const fonts = createTauriFonts({ list: () => listed, face: () => Promise.reject(new Error("no faces here")) }, root, () => 0);
+      expect(fonts.labelOf("YuMincho")).toBe("YuMincho");
+      arrive(entries);
+      await fonts.list();
+      expect(fonts.labelOf("YuMincho")).toBe("游明朝体");
+      expect(fonts.labelOf("Not Installed")).toBe("Not Installed");
+    } finally {
+      globalThis.MutationObserver = restore;
+    }
   });
 
   it("splits a font-family list into names", () => {

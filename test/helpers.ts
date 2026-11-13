@@ -67,7 +67,7 @@ export function stubApp(host: Partial<Host> = {}): { app: AppContext; sheet: Stu
   const fullHost: Host = {
     kind: "browser",
     files: { open: async () => null, save: async () => null, saveAs: async () => null },
-    fonts: { list: async () => ({ families: [], source: "system" }), has: () => false },
+    fonts: { list: async () => ({ families: [], source: "system" }), has: () => false, labelOf: (family) => family },
     ...host,
   };
   return { app: { sheet, host: fullHost, settings, doc, ui: { openSettings: () => undefined } }, sheet, storage };

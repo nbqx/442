@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { CURATED_JAPANESE_FAMILIES, canvasMeasure, probeFamily, type MeasureText } from "./fonts";
+import { canvasMeasure, orderForJapaneseReader, probeFamily, type MeasureText } from "./fonts";
 import type { FontCatalog, FontFamily } from "./types";
 
 /** Rust's row in its font table. The WebView never holds a font path. */
@@ -58,12 +58,8 @@ export function faceNeeded(list: string, entries: ReadonlyMap<string, FontEntry>
   return null;
 }
 
-/** Curated Japanese families first, then the rest by the name shown, in Japanese collation. */
 export function orderEntries(entries: readonly FontEntry[]): FontFamily[] {
-  const curated = new Set(CURATED_JAPANESE_FAMILIES);
-  return [...entries]
-    .sort((a, b) => Number(curated.has(b.family)) - Number(curated.has(a.family)) || a.label.localeCompare(b.label, "ja"))
-    .map((e) => ({ family: e.family, displayName: e.label }));
+  return orderForJapaneseReader(entries.map((e) => ({ family: e.family, displayName: e.label })));
 }
 
 const FONT_FAMILY = "font-family";
@@ -168,6 +164,7 @@ export function createTauriFonts(commands: TauriFontCommands = tauriFontCommands
 
   const catalog: TauriFonts = {
     has,
+    labelOf: (family) => byFamily?.get(family)?.label ?? family,
     loads: () => loads,
     async list() {
       try {
