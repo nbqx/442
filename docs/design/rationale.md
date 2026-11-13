@@ -156,6 +156,8 @@ A second spike measures the details this rests on: which textarea style causes t
 
 **Line length, from the user.** `maxInlineEm` and `maxColumnEm` are `number | null`: a cap in characters (defaults 40 and 30), or null to fill the window. The menu has one 行の長さ branch that edits the field for the direction in use, with steps from 20 to 50 characters, 窓に合わせる, and a number from 10 to 100. Text shorter than the window is centred across it.
 
+**Placement and names, decided with the user.** A right click opens the context menu alone. Its last row, 設定…, closes the menu and opens the settings strip where the menu was. The strip never appears on a plain right click. Mod+K opens the keyboard list. 大きさ is named 文字サイズ. This replaces "opens two pieces at the pointer" below.
+
 **Units and scale, decided with the user.** Numbers in the strip and the list carry a unit, smaller and paler after the value: `px` for size, `字` for line gap and for line length. The whole surface is drawn at 105 % of the base sizes, which replaces the 120 % above.
 
 **Colour, decided with the user from the prototype.** This overrides every `#1a1a1a` in this document. Ink is `#808080`, a mid grey chosen by the user for a softer page, and it is defined in exactly one place. Glyphs, caret, selection, menu text and controls all derive from it. The outer border of the menu, the strip and the dropdown lists is lighter than the ink: the ink mixed 45 % into white. Paper stays `#ffffff`.
