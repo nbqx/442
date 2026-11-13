@@ -1,6 +1,7 @@
 import type { Point, Rect } from "@non-standardworld/stone-engine.js";
-import { toLogical, toPhysical, type LogicalPoint, type LogicalRect, type Surface } from "./geometry";
+import { caretRect, toLogical, toPhysical, type LogicalPoint, type LogicalRect, type Surface } from "./geometry";
 import type { DocLayout, PlacedParagraph } from "./layout-store";
+import type { EditorSelection } from "./text";
 
 export interface Viewport {
   readonly width: number;
@@ -46,6 +47,22 @@ export function frameOf(doc: DocLayout, viewport: Viewport): Frame {
 export function rectOnSurface(frame: Frame, rect: LogicalRect): Rect {
   const physical = toPhysical(frame.surface, rect);
   return { ...physical, x: physical.x + frame.dx, y: physical.y + frame.dy };
+}
+
+/** Where the caret for the selection's head is drawn on the surface. */
+export function caretOnSurface(doc: DocLayout, frame: Frame, selection: Pick<EditorSelection, "head" | "affinity">): Rect {
+  return rectOnSurface(frame, caretRect(doc, selection.head, selection.affinity));
+}
+
+/** The same caret where the viewport sees it. `surfaceOrigin` is the surface's top-left corner in the viewport, scroll included. */
+export function caretInViewport(
+  doc: DocLayout,
+  frame: Frame,
+  selection: Pick<EditorSelection, "head" | "affinity">,
+  surfaceOrigin: Point,
+): Rect {
+  const rect = caretOnSurface(doc, frame, selection);
+  return { ...rect, x: rect.x + surfaceOrigin.x, y: rect.y + surfaceOrigin.y };
 }
 
 export function pointInDocument(frame: Frame, point: Point): LogicalPoint {

@@ -1,6 +1,6 @@
-import { range } from "@memo/sheet";
 import { findPrompt, replacePrompt } from "../find/session";
-import { DEFAULT_APPEARANCE, GAP_STEPS, LIMITS, MEASURE_STEPS, measureOf, withMeasure, SIZE_STEPS, isValidFamilyName, nextSize, type Align, type Appearance, type Direction, type Punctuation } from "./appearance";
+import { GAP_STEPS, SIZE_STEPS, range } from "@memo/sheet";
+import { DEFAULT_APPEARANCE, DEFAULT_TYPE, LIMITS, MEASURE_STEPS, measureOf, withMeasure, isValidFamilyName, nextSize, sameType, type Align, type Appearance, type Direction, type Punctuation } from "./appearance";
 import type { AppContext, Branch, CommandNode, Leaf, Prompt, PromptSession } from "./command-types";
 
 type Change = (a: Appearance) => Appearance;
@@ -212,7 +212,7 @@ const typeBranch: Branch = {
   async children(app) {
     const { families, source } = await app.host.fonts.list();
     const nodes: CommandNode[] = [
-      choice("type.default", "既定", (a) => ({ ...a, type: { ...a.type, japanese: null } }), (a) => a.type.japanese === null),
+      choice("type.default", "既定", (a) => ({ ...a, type: DEFAULT_TYPE }), (a) => sameType(a.type, DEFAULT_TYPE)),
       ...families
         .filter((f) => isValidFamilyName(f.family))
         .map((f) =>

@@ -51,6 +51,14 @@ const COLLAPSE_EDGE: Partial<Readonly<Record<Motion["kind"], "start" | "end">>> 
 /** 229 is the keyCode every key carries while an IME is handling it, including the Enter that commits in WebKit. */
 const IME_KEY_CODE = 229;
 
+/** Whether the sheet acts on this chord in either writing direction, so a host must not bind it. */
+export function isSheetKey(stroke: KeyStroke, platform: Platform): boolean {
+  const input: KeyInput = { ...stroke, isComposing: false, keyCode: 0 };
+  return (["lrTb", "tbRl"] as const).some(
+    (direction) => actionForKey(input, { direction, platform, selectionIsEmpty: true }).kind !== "native",
+  );
+}
+
 export function actionForKey(input: KeyInput, context: KeyContext): KeyAction {
   if (input.isComposing || input.keyCode === IME_KEY_CODE) return { kind: "native" };
 

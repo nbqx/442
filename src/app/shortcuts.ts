@@ -1,3 +1,4 @@
+import { isSheetKey, type KeyStroke } from "@memo/sheet";
 import type { AppContext, Branch, CommandNode, Leaf } from "./command-types";
 
 export interface Shortcut {
@@ -14,7 +15,25 @@ export function canonicalChord(chord: string): string {
   return [...mods, key].join("+");
 }
 
-export function deriveShortcuts(root: Branch): readonly Shortcut[] {
+/** The keys a chord stands for on a platform: Mod is Meta on macOS and Ctrl elsewhere. */
+function strokeOf(chord: string, isMac: boolean): KeyStroke {
+  const parts = chord.split(/\+(?=.)/);
+  const key = parts.pop() ?? "";
+  const mod = parts.includes("Mod");
+  return {
+    key,
+    ctrlKey: parts.includes("Ctrl") || (mod && !isMac),
+    altKey: parts.includes("Alt"),
+    shiftKey: parts.includes("Shift"),
+    metaKey: parts.includes("Meta") || (mod && isMac),
+  };
+}
+
+/**
+ * Every chord in the tree that this platform can give the app. A chord the sheet owns on this
+ * platform stays with the sheet, and its node is reached through the menu only.
+ */
+export function deriveShortcuts(root: Branch, isMac: boolean): readonly Shortcut[] {
   const table = new Map<string, Shortcut>();
   const visit = (node: CommandNode): void => {
     if (node.shortcut !== undefined) {
@@ -26,7 +45,8 @@ export function deriveShortcuts(root: Branch): readonly Shortcut[] {
     if (node.kind === "branch" && Array.isArray(node.children)) node.children.forEach(visit);
   };
   visit(root);
-  return [...table.values()];
+  const platform = isMac ? "mac" : "other";
+  return [...table.values()].filter((s) => !isSheetKey(strokeOf(s.chord, isMac), platform));
 }
 
 export interface KeyLike {

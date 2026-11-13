@@ -5,7 +5,7 @@ import {
   type StoneOptions,
   type TextAlign,
 } from "@non-standardworld/stone-engine.js";
-import type { Align, Appearance, Punctuation, TypeChoice } from "./appearance";
+import type { Align, Appearance, FontClass, Punctuation, TypeChoice } from "./appearance";
 
 /** Blank band on each side of the line, in em of Appearance.size. */
 export const MARGIN_EM = 2;
@@ -58,15 +58,25 @@ function quoted(family: string): string {
   return `"${family.replace(/["\\]/g, "\\$&")}"`;
 }
 
+/** Mincho faces that ship with Linux, Windows and Office, then the generic serif. */
+const MINCHO_CHAIN = '"Noto Serif CJK JP", "Noto Serif JP", "Yu Mincho", YuMincho, serif';
+
+const FALLBACK: Readonly<Record<FontClass, { readonly japanese: string; readonly latin: string }>> = {
+  "sans-serif": { japanese: DEFAULT_FONTS.japanese.family, latin: DEFAULT_FONTS.latin.family },
+  serif: { japanese: MINCHO_CHAIN, latin: MINCHO_CHAIN },
+};
+
+function chain(lead: string | null, fallback: string): string {
+  return lead === null ? fallback : `${quoted(lead)}, ${fallback}`;
+}
+
 function fontsOf(type: TypeChoice): NonNullable<StoneOptions["fonts"]> {
-  const japanese =
-    type.japanese === null
-      ? DEFAULT_FONTS.japanese.family
-      : `${quoted(type.japanese)}, ${DEFAULT_FONTS.japanese.family}`;
+  const fallback = FALLBACK[type.fallback];
   const latinLead = type.latin.kind === "family" ? type.latin.family : type.japanese;
-  const latin =
-    latinLead === null ? DEFAULT_FONTS.latin.family : `${quoted(latinLead)}, ${DEFAULT_FONTS.latin.family}`;
-  return { japanese: { family: japanese }, latin: { family: latin } };
+  return {
+    japanese: { family: chain(type.japanese, fallback.japanese) },
+    latin: { family: chain(latinLead, fallback.latin) },
+  };
 }
 
 /** The one derivation of stone's options. It trusts the Appearance: the app validates settings where they enter. */

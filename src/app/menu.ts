@@ -1,3 +1,4 @@
+import type { TypeChoice } from "./appearance";
 import type { AppContext, Branch, CommandNode, Prompt } from "./command-types";
 import {
   breadcrumb,
@@ -16,7 +17,7 @@ import {
   type Point,
   type PromptLevel,
 } from "./menu-state";
-import { formatChord, runLeaf } from "./shortcuts";
+import { formatChord, runLeaf, type Shortcut } from "./shortcuts";
 
 export interface Menu {
   open(node: Branch | Prompt, at?: Point): void;
@@ -30,14 +31,15 @@ export interface MenuDeps {
   readonly app: AppContext;
   readonly root: Branch;
   readonly isMac: boolean;
+  /** The chords this platform registered, so a row never shows a key that does nothing. */
+  readonly shortcuts: readonly Shortcut[];
   readonly onError: (e: unknown) => void;
 }
 
 const EDGE = 8;
 
-function fontStack(japanese: string | null): string {
-  const chain = '"Hiragino Mincho ProN", "Noto Serif CJK JP", serif';
-  return japanese === null ? chain : `"${japanese}", ${chain}`;
+function fontStack(type: TypeChoice): string {
+  return type.japanese === null ? type.fallback : `"${type.japanese}", ${type.fallback}`;
 }
 
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, className: string): HTMLElementTagNameMap[K] {
@@ -48,6 +50,7 @@ function element<K extends keyof HTMLElementTagNameMap>(tag: K, className: strin
 
 export function createMenu(deps: MenuDeps): Menu {
   const { app, root, isMac, onError } = deps;
+  const chords = new Map(deps.shortcuts.map((s) => [s.node.id, s.chord]));
   let state: MenuState = { kind: "closed" };
   let nextId = 1;
   let revertPreview: (() => void) | null = null;
@@ -130,7 +133,7 @@ export function createMenu(deps: MenuDeps): Menu {
 
   const rowHint = (node: CommandNode): string => {
     if (node.kind === "branch") return "›";
-    const chord = node.shortcut ?? node.hint;
+    const chord = chords.get(node.id) ?? node.hint;
     return chord === undefined ? "" : formatChord(chord, isMac);
   };
 
@@ -341,7 +344,7 @@ export function createMenu(deps: MenuDeps): Menu {
       } else {
         const anchor = at ?? { x: Math.max(EDGE, window.innerWidth / 2 - 140), y: window.innerHeight / 3 };
         state = { kind: "open", at: anchor, token: app.sheet.suspend(), levels: [level] };
-        el.style.fontFamily = fontStack(app.settings.get().appearance.type.japanese);
+        el.style.fontFamily = fontStack(app.settings.get().appearance.type);
         el.hidden = false;
       }
       renderedLevelId = 0;

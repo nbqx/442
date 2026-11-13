@@ -1,3 +1,4 @@
+import { mount, type SheetHandle } from "@memo/sheet";
 import "./style.css";
 import { COMMANDS } from "./app/commands";
 import type { AppContext } from "./app/command-types";
@@ -5,10 +6,7 @@ import { createDocumentSession } from "./app/document";
 import { createMenu } from "./app/menu";
 import type { Point } from "./app/menu-state";
 import { loadSettings, settingsStore, type SettingsStorage } from "./app/settings";
-import type { Sheet } from "./app/sheet";
 import { deriveShortcuts, installShortcuts } from "./app/shortcuts";
-import { mountCore } from "./dev/core-adapter";
-import { mountFake } from "./dev/fake-sheet";
 import { createDraftKeeper, restoreDraft } from "./draft/draft";
 import { createHost } from "./host";
 
@@ -23,6 +21,13 @@ function safeStorage(): SettingsStorage {
   }
 }
 
+declare global {
+  interface Window {
+    /** Set only when the page is opened with ?verify, for scripts/verify-browser.mjs. */
+    __memoSheet?: SheetHandle;
+  }
+}
+
 const reportError = (e: unknown): void => console.error(e);
 
 const container = document.getElementById("sheet");
@@ -30,8 +35,8 @@ if (container === null) throw new Error("#sheet is missing");
 
 const storage = safeStorage();
 const initial = loadSettings(storage);
-const mountOptions = { text: "", appearance: initial.appearance };
-const sheet: Sheet = new URLSearchParams(location.search).has("fake") ? mountFake(container, mountOptions) : mountCore(container, mountOptions);
+const sheet = mount(container, { text: "", appearance: initial.appearance });
+if (new URLSearchParams(location.search).has("verify")) window.__memoSheet = sheet;
 
 const host = createHost();
 const settings = settingsStore(initial, sheet, storage);
@@ -44,26 +49,33 @@ const refreshState = (): void => {
 };
 const doc = createDocumentSession(sheet, host, refreshState);
 
+const CARET_GAP = 4;
+const nearCaret = (): Point => {
+  const caret = sheet.caretRect();
+  return { x: caret.x, y: caret.y + caret.height + CARET_GAP };
+};
+
+const shortcuts = deriveShortcuts(COMMANDS, isMac);
 const menuRef: { current: ReturnType<typeof createMenu> | null } = { current: null };
 const app: AppContext = {
   sheet,
   host,
   settings,
   doc,
-  ui: { openMenu: (node) => menuRef.current?.open(node ?? COMMANDS) },
+  ui: { openMenu: (node) => menuRef.current?.open(node ?? COMMANDS, nearCaret()) },
 };
-const menu = createMenu({ parent: document.body, app, root: COMMANDS, isMac, onError: reportError });
+const menu = createMenu({ parent: document.body, app, root: COMMANDS, isMac, shortcuts, onError: reportError });
 menuRef.current = menu;
 
 installShortcuts(
   window,
-  deriveShortcuts(COMMANDS),
+  shortcuts,
   {
     isMac,
     composing: () => sheet.info().composing,
     menuOpenAt: (node) => menu.isOpenAt(node),
     closeMenu: () => menu.close(),
-    openMenu: (node) => menu.open(node),
+    openMenu: (node) => menu.open(node, nearCaret()),
   },
   app,
   reportError,
@@ -77,6 +89,15 @@ container.addEventListener(
   (e) => {
     e.preventDefault();
     openAt({ x: e.clientX, y: e.clientY });
+  },
+  { capture: true },
+);
+// The press that asks for the menu must not move focus off the sheet: during a composition the menu
+// stays shut, and a blur would commit the composition and leave the keyboard nowhere.
+container.addEventListener(
+  "mousedown",
+  (e) => {
+    if (e.button !== 0 || e.ctrlKey) e.preventDefault();
   },
   { capture: true },
 );

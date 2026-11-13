@@ -27,37 +27,36 @@ async function childrenOf(id: string, app = stubApp().app): Promise<readonly Com
 }
 
 describe("deriveShortcuts", () => {
-  it("derives every chord from the tree", () => {
-    const chords = new Map(deriveShortcuts(COMMANDS).map((s) => [s.chord, s.node.id]));
-    expect(Object.fromEntries(chords)).toEqual({
-      "Mod+K": "root",
-      "Mod+N": "file.new",
-      "Mod+O": "file.open",
-      "Mod+S": "file.save",
-      "Mod+Shift+S": "file.saveAs",
-      "Mod+F": "find",
-      "Mod+Alt+F": "replace",
-      "Mod+=": "size.larger",
-      "Mod+-": "size.smaller",
-      "Mod+0": "size.reset",
-    });
+  const MAC_CHORDS = {
+    "Mod+K": "root",
+    "Mod+N": "file.new",
+    "Mod+O": "file.open",
+    "Mod+S": "file.save",
+    "Mod+Shift+S": "file.saveAs",
+    "Mod+F": "find",
+    "Mod+Alt+F": "replace",
+    "Mod+=": "size.larger",
+    "Mod+-": "size.smaller",
+    "Mod+0": "size.reset",
+  };
+  const derived = (isMac: boolean) => Object.fromEntries(deriveShortcuts(COMMANDS, isMac).map((s) => [s.chord, s.node.id]));
+
+  it("derives every chord from the tree on macOS", () => {
+    expect(derived(true)).toEqual(MAC_CHORDS);
   });
 
-  it("leaves undo, redo and caret keys to the core", () => {
-    const chords = deriveShortcuts(COMMANDS).map((s) => s.chord);
-    for (const owned of ["Mod+Z", "Mod+Shift+Z", "Mod+Y", "Ctrl+A", "Ctrl+E", "Mod+A", "Mod+C", "Mod+V", "Mod+X"]) {
-      expect(chords).not.toContain(owned);
-    }
+  it("leaves Ctrl+N to the sheet's next-line motion off macOS, so 新規 is reached through the menu there", () => {
+    expect(derived(false)).toEqual(Object.fromEntries(Object.entries(MAC_CHORDS).filter(([chord]) => chord !== "Mod+N")));
   });
 
   it("throws on a duplicate chord, naming both nodes", () => {
     const tree = branch("root", [leaf("a", "Mod+S"), leaf("b", "Mod+S")]);
-    expect(() => deriveShortcuts(tree)).toThrow(/duplicate shortcut Mod\+S: a and b/);
+    expect(() => deriveShortcuts(tree, true)).toThrow(/duplicate shortcut Mod\+S: a and b/);
   });
 
   it("treats chords that differ only in modifier order as duplicates", () => {
     const tree = branch("root", [leaf("a", "Mod+Shift+S"), leaf("b", "Shift+Mod+S")]);
-    expect(() => deriveShortcuts(tree)).toThrow(/duplicate/);
+    expect(() => deriveShortcuts(tree, true)).toThrow(/duplicate/);
   });
 
   it("does not call a children function while deriving", () => {
@@ -66,7 +65,7 @@ describe("deriveShortcuts", () => {
       called = true;
       return [leaf("a", "Mod+S")];
     });
-    expect(deriveShortcuts(tree)).toEqual([]);
+    expect(deriveShortcuts(tree, true)).toEqual([]);
     expect(called).toBe(false);
   });
 });

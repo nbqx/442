@@ -1,7 +1,9 @@
 import {
   ALIGNS,
   DEFAULT_APPEARANCE,
+  DEFAULT_TYPE,
   DIRECTIONS,
+  FONT_CLASSES,
   LIMITS,
   PUNCTUATIONS,
   isValidFamilyName,
@@ -9,7 +11,7 @@ import {
   type Appearance,
   type TypeChoice,
 } from "./appearance";
-import type { Sheet } from "./sheet";
+import type { SheetHandle } from "@memo/sheet";
 
 export const SETTINGS_KEY = "memo.settings.v1";
 
@@ -39,12 +41,12 @@ function parseFamily(v: unknown): string | null {
 }
 
 function parseType(v: unknown): TypeChoice {
-  const fallback = DEFAULT_APPEARANCE.type;
-  if (!isRecord(v)) return fallback;
+  if (!isRecord(v)) return DEFAULT_TYPE;
   const latin = v["latin"];
   const family = isRecord(latin) && latin["kind"] === "family" ? parseFamily(latin["family"]) : null;
   return {
-    japanese: parseFamily(v["japanese"]),
+    japanese: v["japanese"] === null ? null : (parseFamily(v["japanese"]) ?? DEFAULT_TYPE.japanese),
+    fallback: FONT_CLASSES.find((x) => x === v["fallback"]) ?? DEFAULT_TYPE.fallback,
     latin: family === null ? { kind: "followJapanese" } : { kind: "family", family },
   };
 }
@@ -87,7 +89,7 @@ export interface SettingsStore {
   revert(): void;
 }
 
-export function settingsStore(initial: Settings, sheet: Sheet, storage: SettingsStorage): SettingsStore {
+export function settingsStore(initial: Settings, sheet: SheetHandle, storage: SettingsStorage): SettingsStore {
   let current = initial;
   const apply = (a: Appearance): void => {
     if (!sameAppearance(a, sheet.appearance())) sheet.setAppearance(a);

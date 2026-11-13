@@ -31,6 +31,13 @@ export interface SheetInfo {
   readonly composing: boolean;
 }
 
+export interface ViewportRect {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
 export interface SheetHandle {
   text(): string;
   /** Replaces the document, puts the caret at the start and clears the undo history. */
@@ -42,6 +49,8 @@ export interface SheetHandle {
   edit(range: TextRange, replacement: string): boolean;
   select(range: TextRange, opts?: { readonly backward?: boolean }): void;
   selection(): EditorSelection;
+  /** The caret at the selection's head, in viewport (client) coordinates, as currently drawn. */
+  caretRect(): ViewportRect;
   /** Painted under the text. The core does not search. `current` indexes the emphasised range. */
   setHighlights(ranges: readonly TextRange[], current?: number): void;
   appearance(): Appearance;
