@@ -1836,6 +1836,8 @@ name = "memo"
 version = "0.1.0"
 dependencies = [
  "fontdb",
+ "getrandom 0.3.4",
+ "libc",
  "serde",
  "serde_json",
  "tauri",

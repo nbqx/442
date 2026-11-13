@@ -74,20 +74,61 @@ impl FileTable {
   }
 }
 
+const TEMP_ATTEMPTS: usize = 16;
+
+fn random_temp_names(target_name: &str) -> impl Iterator<Item = String> + '_ {
+  std::iter::repeat_with(move || {
+    let nonce = getrandom::u64().unwrap_or_else(|_| u64::from(std::process::id()) << 32 | u64::from(TEMP_SEQ.fetch_add(1, Ordering::Relaxed)));
+    format!(".{target_name}.{nonce:016x}.memo-tmp")
+  })
+}
+
+/// Creates the file exclusively: an existing file or symbolic link at the name is never opened,
+/// followed or truncated, and the next name is tried instead.
+fn create_temp(dir: &Path, names: impl Iterator<Item = String>) -> std::io::Result<(PathBuf, File)> {
+  for name in names.take(TEMP_ATTEMPTS) {
+    let path = dir.join(name);
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+      use std::os::unix::fs::OpenOptionsExt;
+      options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
+    }
+    match options.open(&path) {
+      Ok(file) => return Ok((path, file)),
+      Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+      Err(e) => return Err(e),
+    }
+  }
+  Err(std::io::Error::new(std::io::ErrorKind::AlreadyExists, "no free temporary file name"))
+}
+
 /// Writes beside the target, flushes to disk, then renames over it, so a crash leaves either the
-/// old file or the new one, never a torn mix.
+/// old file or the new one, never a torn mix. A symbolic link chosen as the target is followed:
+/// the file it points to is replaced and the link stays, as the user picked the link to edit
+/// that file.
 fn write_atomic(target: &Path, bytes: &[u8]) -> std::io::Result<()> {
-  let dir = target.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
   let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-  let temp = dir.join(format!(".{name}.memo-{}-{}.tmp", std::process::id(), TEMP_SEQ.fetch_add(1, Ordering::Relaxed)));
+  write_atomic_with(target, bytes, random_temp_names(&name))
+}
+
+fn write_atomic_with(target: &Path, bytes: &[u8], names: impl Iterator<Item = String>) -> std::io::Result<()> {
+  let target = match fs::canonicalize(target) {
+    Ok(resolved) => resolved,
+    Err(e) if e.kind() == std::io::ErrorKind::NotFound => target.to_path_buf(),
+    Err(e) => return Err(e),
+  };
+  let dir = target.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+  let (temp, mut file) = create_temp(dir, names)?;
   let result = (|| {
-    let mut file = OpenOptions::new().write(true).create(true).truncate(true).open(&temp)?;
-    if let Ok(meta) = fs::metadata(target) {
+    if let Ok(meta) = fs::metadata(&target) {
       file.set_permissions(meta.permissions())?;
     }
     file.write_all(bytes)?;
     file.sync_all()?;
-    fs::rename(&temp, target)?;
+    drop(file);
+    fs::rename(&temp, &target)?;
     #[cfg(unix)]
     File::open(dir)?.sync_all()?;
     Ok(())
@@ -169,6 +210,16 @@ pub async fn write_file_atomic(table: State<'_, FileTable>, request: Request<'_>
 mod tests {
   use super::*;
 
+  fn names(list: &[&str]) -> impl Iterator<Item = String> {
+    list.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>().into_iter()
+  }
+
+  fn listing(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(dir).expect("list").map(|e| e.expect("entry").file_name().to_string_lossy().into_owned()).collect();
+    names.sort();
+    names
+  }
+
   #[test]
   fn write_atomic_replaces_contents_and_leaves_no_temp_file() {
     let dir = tempfile::tempdir().expect("temp dir");
@@ -176,8 +227,68 @@ mod tests {
     fs::write(&target, b"old contents that are longer").expect("seed");
     write_atomic(&target, "新しい".as_bytes()).expect("write");
     assert_eq!(fs::read(&target).expect("read"), "新しい".as_bytes());
-    let names: Vec<_> = fs::read_dir(dir.path()).expect("list").map(|e| e.expect("entry").file_name()).collect();
-    assert_eq!(names, vec![std::ffi::OsString::from("a.txt")]);
+    assert_eq!(listing(dir.path()), vec!["a.txt"]);
+  }
+
+  #[test]
+  fn a_file_already_at_the_temp_name_is_left_alone() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let target = dir.path().join("a.txt");
+    let squatter = dir.path().join("taken");
+    fs::write(&squatter, b"not yours").expect("seed");
+    write_atomic_with(&target, b"new", names(&["taken", "free"])).expect("write");
+    assert_eq!(fs::read(&squatter).expect("read"), b"not yours");
+    assert_eq!(fs::read(&target).expect("read"), b"new");
+    assert_eq!(listing(dir.path()), vec!["a.txt", "taken"]);
+  }
+
+  #[cfg(unix)]
+  #[test]
+  fn a_symlink_at_the_temp_name_is_not_followed() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let victim = dir.path().join("victim.txt");
+    fs::write(&victim, b"precious").expect("seed");
+    std::os::unix::fs::symlink(&victim, dir.path().join("taken")).expect("link");
+    std::os::unix::fs::symlink(dir.path().join("nowhere"), dir.path().join("dangling")).expect("link");
+    write_atomic_with(&dir.path().join("a.txt"), b"new", names(&["taken", "dangling", "free"])).expect("write");
+    assert_eq!(fs::read(&victim).expect("read"), b"precious");
+    assert!(!dir.path().join("nowhere").exists());
+    assert_eq!(fs::read(dir.path().join("a.txt")).expect("read"), b"new");
+  }
+
+  #[cfg(unix)]
+  #[test]
+  fn the_targets_permissions_are_kept() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().expect("temp dir");
+    let target = dir.path().join("a.txt");
+    fs::write(&target, b"old").expect("seed");
+    fs::set_permissions(&target, fs::Permissions::from_mode(0o640)).expect("chmod");
+    write_atomic(&target, b"new").expect("write");
+    assert_eq!(fs::metadata(&target).expect("meta").permissions().mode() & 0o777, 0o640);
+  }
+
+  #[test]
+  fn a_failed_write_leaves_no_temp_file() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let target = dir.path().join("occupied");
+    fs::create_dir(&target).expect("dir");
+    fs::write(target.join("inside"), b"x").expect("seed");
+    assert!(write_atomic(&target, b"new").is_err());
+    assert_eq!(listing(dir.path()), vec!["occupied"]);
+  }
+
+  #[cfg(unix)]
+  #[test]
+  fn a_symlinked_target_updates_the_file_it_points_to_and_keeps_the_link() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let real = dir.path().join("real.txt");
+    let link = dir.path().join("link.txt");
+    fs::write(&real, b"old").expect("seed");
+    std::os::unix::fs::symlink(&real, &link).expect("link");
+    write_atomic(&link, b"new").expect("write");
+    assert!(fs::symlink_metadata(&link).expect("meta").file_type().is_symlink());
+    assert_eq!(fs::read(&real).expect("read"), b"new");
   }
 
   #[test]
