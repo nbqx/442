@@ -272,6 +272,16 @@ Recorded when the command and settings surface replaced the drill-down menu.
 - The ファイル menu opens beside the root on hover. A safe triangle from the pointer's last position on ファイル to the submenu's near edge keeps it open while the pointer crosses other rows on the way, with a 350 ms limit.
 - `GAP_STEPS` and the numeric prompts are deleted: only the drill-down menu used them.
 
+Recorded when automatic Latin pairing reached the app.
+
+- `TypeChoice.latin` is `{ kind: "auto" }` (the default) or `{ kind: "family", family }`, and `Appearance` gains `latinSizing: "modest" | "match"` (default `"modest"`). Neither the paired family nor the scale is persisted.
+- The pairing lives in the core, in `latin.ts`, so another app that mounts the sheet gets it without this app. It measures through `FaceProbe` (installed, glyph heights, ink density). `canvas-probe.ts` implements it on a 2D canvas, and the tests use a fake, so `resolveLayout` stays pure and runs in node. `resolveLayout` takes the pairing as an argument.
+- The editor caches pairings per type (Japanese family, fallback class, Latin choice). A change of font epoch, which `loadingdone` causes, drops the cache, so a pairing measured before a face loaded is not kept. Typing and dragging a number hit the cache. Measured in headless Chrome on this Mac: one pairing takes about 2 ms.
+- The Latin chain is the paired or chosen family, then the Japanese family, then the class fallback. The scale is stone's `fonts.latin.scale`, so the caret, the selection and hit testing follow the drawn glyphs. `info().latin` reports the family (null for the Japanese typeface's own Latin), the scale and the source: `auto`, `chosen`, or `missing` when a chosen family is not installed and the pairing stands in.
+- Under 控えめ the Japanese typeface's own Latin is also set at 0.9, as in the prototype. A null Japanese family keeps its own Latin, since there is no name to classify.
+- The 欧文書体 box shows the face the sheet is laying out, which follows a preview while a list is pointed at. 自動（代替） marks a missing chosen family, and the box's tooltip names it.
+- Measured pairings: Hiragino Mincho, Toppan Bunkyu Mincho and YuMincho with Palatino; Hiragino Sans with Helvetica Neue; Hiragino Kaku Gothic ProN, YuGothic and Toppan Bunkyu Gothic with Noto Sans; Hiragino Maru Gothic and Osaka with Arial; Tsukushi A Round Gothic with Avenir Next; Klee keeps its own Latin.
+
 ## Open questions and risks
 
 - Can a 1em `wrap=off` textarea at the caret keep the IME candidate window next to our caret in WKWebView and WebKitGTK (IBus, Fcitx)? In particular, does a `vertical-rl` textarea make the OS lay the window out for vertical text? I could not verify this by reading.
