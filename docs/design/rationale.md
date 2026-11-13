@@ -1,0 +1,170 @@
+# Candidate 1: the textarea is the document
+
+## Problem
+
+We are building a Japanese plain-text memo app. Its editing surface is typeset by stone-engine.js 0.3.1, and it must run in the browser and in Tauri 2: WKWebView on macOS and WebKitGTK on Linux. The engine only displays text. `layoutText` returns one run per grapheme (`char`, `frame`, `line`), and `closestRunIndex`, `firstRunFrame` and `runFrameWithLineGap` exist. There is no caret, selection, input, IME or incremental relayout, and every call lays out the whole string. So something else has to own editing, and it has to work in WebKit. EditContext is Chromium-only, and in WebKit composition `beforeinput` cannot be cancelled.
+
+Six later requirements raise the bar:
+- vertical and horizontal writing with correct arrow semantics,
+- a 原稿用紙 grid,
+- OS font choice,
+- a palette-only UI with no menus,
+- adjustable size and line spacing,
+- an editor core that other apps can reuse.
+
+ProseMirror is excluded.
+
+## Usage (caller's view)
+
+```ts
+import { mount, DEFAULT_APPEARANCE } from "@memo/sheet";      // the only core import, for the app or anyone else
+
+const sheet = mount(document.getElementById("paper")!, {
+  text: (await restoreDraft())?.text ?? "",
+  appearance: loadSettings().appearance,                     // direction, paper, type, size, lineGap
+});
+sheet.onChange((c) => c.text && scheduleDraftSave(sheet.text()));
+
+// Palette leaf "縦書き": the settings store persists, then calls sheet.setAppearance(); caret, selection and undo survive
+settings.update((s) => ({ ...s, appearance: { ...s.appearance, direction: "tbRl" } }));
+
+// Palette find prompt: live highlights, Enter selects the next match
+sheet.setHighlights(findAll(sheet.text(), q), i);
+sheet.select(hits[i]);
+// Replace all: one native undo step
+sheet.edit({ start: 0, end: sheet.text().length }, replaceAll(sheet.text(), q, "神"));
+
+// Palette open/close hand-off
+const token = sheet.suspend();   /* palette input has focus */   token.resume();
+```
+
+The core's surface is `mount()` plus 12 methods (`text`, `setText`, `edit`, `select`, `selection`, `setHighlights`, `setAppearance`, `suspend`, `info`, `onChange`, `focus`, `destroy`) and the `Appearance` data type.
+
+## Shape
+
+**Editing ownership.** A hidden `<textarea>` holds the whole document. It is the single source of truth for text, selection, composition, clipboard and undo. Browsers already get IME right for a textarea in every engine. stone is a pure renderer: the screen is a function of the textarea's state and `Appearance`. The core adds only what depends on stone's visual lines: hit testing, caret and selection painting, and line motions. No second copy of the text or the selection exists (per separate-before-serializing-shared-state). `edit()` is the only programmatic mutation path. It uses `execCommand("insertText")`, so native undo stays the only undo stack. State the textarea cannot hold (goal column, soft-wrap affinity, the palette's saved selection) is *stamped* with the selection and the layout key it was computed for. A mismatch reads as absent. So no "reset on event X" list exists, and a direction toggle or font change cannot leave stale motion state behind (per encode-lessons-in-structure).
+
+**Layout.** I read `layout.ts` to confirm this. The Layouter resets line state at every newline run: kinsoku, justify, indent and word tokens all stop there. So each `\n`-separated paragraph can be laid out on its own and stacked along the block axis. `ParaLayout.runStarts` (prefix sums of `run.char.length`) is the only UTF-16↔run index, and lookups binary-search it. The cache maps paragraph text to layout for the *current* `LayoutKey` only. When the key hash changes, `place()` clears everything. That covers any `Appearance` field, a resize, or a font-load epoch. With one rule, no stale layout can survive a settings change. Off-screen paragraphs get estimated sizes and are laid out progressively in 8 ms `setTimeout` slices; WebKit has no `requestIdleCallback`. Only visible paragraphs have DOM.
+
+**Vertical writing.** All motions run in logical (inline, block) coordinates, and motions are named in reading order (`linePrev`, `lineNext`, `lineStart`, ...). Only `motion-keys.ts` maps arrows to motions: in tbRl, ↑/↓ move within the column, ← goes to the next column and → to the previous one. Ctrl+A/E go to the top and bottom of the column. `caretRect` returns a horizontal bar in tbRl and paint draws the rect as-is. Selection is one rect per column. The scroller uses `direction: rtl`, so the document starts at the right edge and grows leftward with no scroll compensation. We never touch a raw `scrollLeft`; reveal uses `scrollIntoView`, and the wheel maps to horizontal scrolling. The paper height is the line length for tbRl: window height, capped at `maxColumnEm`, snapped to whole em. For the IME, the textarea is a 1em box at our caret with `writing-mode: vertical-rl`, so the OS sees a native vertical caret next to ours. A toggle changes only `Appearance`. Offsets in the textarea do not depend on the writing mode, so caret, selection and undo history survive, and the caret's paragraph is laid out first and scrolled back into view.
+
+**Manuscript grid.** `resolveLayout(appearance, viewport)` is one pure function that produces both stone's options and the `GridMetrics` the grid painter uses, so the glyphs and the cells cannot disagree. On genkō paper:
+- Cell = `size` = stone's em, and the line gap is the band between rows.
+- `punctuationMode: "whole"` turns off squeezing.
+- `textAlign: "leading"`; justify would push kinsoku-short lines off the grid.
+- `dividesByWords: false`; ICU word segmentation would wrap whole 文節.
+- `allowsTateChuYoko: false`.
+- Line length = `cellsPerLine × pitch` (+0.5 px of slack).
+- A `GridMeasurer` makes every grapheme advance exactly one cell, so every run's frame *is* a cell. Caret, selection and hit testing then land on cell edges with no special cases.
+
+Grid alignment does not use `letterSpacing`: `letterSpacingAfter` skips the pairs in 「……」「——」, which would make the grid drift. Glyphs are drawn at 0.82 scale. A post-layout pass moves only `run.position` to center each real glyph (Latin, emoji, kana) in its cell. Kinsoku pushes characters to the next line (追い出し), which leaves empty cells, and we accept that. Hanging punctuation (ぶら下げ) is impossible: `KINSOKU_HANGING` is exported but `layout.ts` never reads it. `cellsPerLine` (default 20) is the format and wins over size: when the window is too small, cells shrink (`info().shrunk`) rather than wrap at 17. The grid is one SVG `<pattern>` under the highlight layer. Its order is grid → highlights → text → IME → caret → sink, all in one coordinate space, and it is repainted only when the key changes.
+
+**Fonts.** `Host.fonts.list()` never returns null:
+- Tauri: a Rust `list_font_families` command (fontdb + ttf-parser checks the cmap for あ and 漢, with Japanese display names).
+- Chromium: `queryLocalFonts()`, triggered by the palette's Enter keystroke as user activation.
+- Safari and Firefox: a curated list of Japanese families filtered by a canvas width probe (`document.fonts.check` lies for local names in WebKit), plus a 「名前を入力…」 prompt.
+
+The user picks one Japanese family. Latin follows it by default, since Japanese fonts ship matching Latin glyphs. An override sits under 書体 › 欧文 in the palette. Emoji stays the system font. The core receives only family names. A change needs no measurer invalidation, because CanvasMeasurer keys its caches by the CSS font string. The core awaits `document.fonts.load(…, "あ")` before relayout and invalidates on `loadingdone`.
+
+**Size and line spacing.** These are `Appearance.size` (px; the cell size on genkō paper) and `Appearance.lineGap` (em between lines or columns; on genkō paper, the band between cell rows). They mean the same on both papers. stone's `lineHeightScale` is derived as `1 + lineGap` and is never stored. The palette offers stepped values (`SIZE_STEPS`, `GAP_STEPS` with labels) plus a numeric prompt, and previews live as the highlight moves. Mod+= / Mod+- / Mod+0 step the size, and Mod+Alt+= / Mod+Alt+- step the gap. These are hidden leaves in the command tree. Matching includes `+` and the JIS `;` key.
+
+**Settings.** `Appearance` (direction × paper × type × size × lineGap) is one value, persisted by the app (never the core) as `localStorage["memo.settings.v1"]`. It is validated field by field at the boundary. `SettingsStore` is its only writer; `preview` and `revert` exist for the palette.
+
+**Commands and palette.** `COMMANDS` is one tree of three node shapes:
+- `Leaf.run`.
+- `Branch.children(app)`, which may be async (fonts) or depend on state (the size list differs by paper).
+- `Prompt` with fields (find, replace, custom size).
+
+`deriveShortcuts(COMMANDS)` produces the global key table and throws on duplicates. Editing keys (arrows, Ctrl+A/E) are a separate core table because they are not commands; a test asserts the two sets of chords do not overlap. The palette is a stack of levels. You filter by typing (NFKC, kana-folded, keywords). Esc or Backspace on an empty filter goes up one level, and Esc at the root closes it. Enter runs. A stale async result for a level that was popped is dropped.
+
+Find and replace inputs live *inside* the palette as Prompt nodes, so there is one floating surface. The palette is placed opposite the current match.
+
+Focus hand-off: `sheet.suspend()` captures the selection and scroll position, and the palette input takes focus. `resume()` restores them unless a command moved the selection (the stamp rule).
+
+During IME composition, hotkeys are ignored (`isComposing || keyCode 229`), not committed by blurring. Inside the palette filter, Enter that ends a composition is also ignored. That needs a `justEndedComposition` flag, because WebKit fires that Enter keydown after `compositionend` with `isComposing === false`.
+
+The palette is a paper-white sheet with a hairline border and an almost invisible shadow, set in the user's font, with a breadcrumb and gray shortcut hints. It has no buttons.
+
+**No menus, but the clipboard still works in Tauri macOS.** On macOS only, `lib.rs` installs the minimum native menu from `PredefinedMenuItem`: App (About, Hide, Quit) and Edit (Undo, Redo, Cut, Copy, Paste, Select All). WKWebView receives Cmd+C/V/X/Z only through menu key equivalents. This menu sits in the OS menu bar, outside the sheet, and its Undo goes to the focused textarea's native undo, the same single stack. No app commands are added to it. Linux gets no menu (GTK would draw it inside the window); WebKitGTK handles Ctrl+C/V/X/Z itself.
+
+**Core/app boundary.** This is a pnpm workspace from day one. `packages/sheet` (`@memo/sheet`) has one entry file, and its `"exports": {".": "./src/index.ts"}` makes deep imports fail module resolution. Its only dependency is stone-engine.js, and an eslint rule forbids `../` imports that leave the package. It contains input, IME, selection, caret, paragraph layout, both directions, the grid, and highlight painting. It does not contain the palette, file I/O, Tauri, persistence, the font catalog, or search policy. The app (`src/app`, `src/host`, `src/find`, `src/draft`) uses only the handle. Extracting the core later means publishing the folder unchanged.
+
+**Files, build, WebKit.** `Host.files` uses File System Access or an input + download fallback in the browser. In Tauri it uses plugin-dialog plus Rust `read_file` / `write_file_atomic` (temp file, fsync, rename), so no fs-plugin scopes are needed. `decode` validates the BOM, tries fatal UTF-8 then falls back to Shift_JIS, and normalizes EOL to LF in memory; the original EOL is restored on save. The build is plain Vite + TS with no framework. `src-tauri/` sits at the repo root with `frontendDist: "../dist"`, and Linux bundles are built on Linux or in CI. We render with `svgString` per paragraph, so the engine's own WebKit path applies: `verticalForms: "auto"` becomes `"emulated"` for any UA containing `AppleWebKit/` without `Chrome/`, which covers WKWebView and WebKitGTK. System fonts mean nothing downloads before first paint.
+
+**Interface depth.** `SheetHandle` hides the textarea, IME, undo strategy, paragraph caching, virtualization, offset mapping, both writing modes, the grid, and focus hand-off behind 12 calls that take only plain data. `Host` hides two platforms behind 4 calls. The command tree turns "add a feature" into "add a node".
+
+## Synthesis decision
+
+Four runners (Opus, Fable, Sonnet, Haiku) designed independently. All four chose the same skeleton: a hidden textarea owns text, selection, IME and clipboard, and stone renders per paragraph. A cross-judge on Opus scored them 29, 29, 23 and 18 and recommended this candidate as the base. The coordinator's own reading agreed.
+
+This candidate is the base because its invariants are structural. `Stamped<T>` removes every "reset on event X" list. `resolveLayout` is the one derivation for stone options and grid metrics. `LayoutStore.reset` is the one cache rule. The `packages/sheet` exports map is the boundary.
+
+Where this section and the rest of the document or `sketch.ts` disagree, this section wins.
+
+**Corrections to this candidate, checked against the engine source.**
+
+- Per-paragraph layout is not whole-text layout shifted along the block axis. In lrTb, `shiftPositionLrTb` (layout.ts:796-826) moves every run by the smallest frame top of line 0, so a paragraph whose first line has a taller ascent is shifted by itself. Each `ParaLayout` keeps a `lineOrigin` (the block offset of line 0's line box) and placement uses it. In genkō mode `GridMeasurer.metrics` returns fixed ascent and descent, so the shift is constant.
+- "Every run's frame is exactly one cell" is false in lrTb at glyph scale 0.82. The frame height is `size * fontScale` (layout.ts:380-382). Caret, selection and hit rects on genkō paper come from the cell lattice (`GridMetrics`), not from `runFrameWithLineGap`.
+- `getSharedCanvasMeasurer()` can return null (measure/canvas.ts:108-113). `mount` throws a clear error when it does.
+
+**Grafts.**
+
+- From candidate 2 (Fable): `Block.lineOrigin` as above. One idempotent `sync()` that every listener ends in. `setAppearance` is deferred until a composition ends, and the sink is not moved during a composition. `edit()` returns false during a composition. `setRangeText` is the fallback when `execCommand("insertText")` fails, and the handle reports that undo was lost.
+- From candidate 3 (Sonnet): commands that preview return a revert function (`preview: (app) => () => void`), and the palette owns that lifecycle. An eslint `import/no-restricted-paths` zone forbids relative imports from the app into `packages/sheet/src`, which the exports map alone does not stop.
+- From candidate 4 (Haiku): the paragraph equivalence test is the first gate, before any caret code. Latin scale is 1 in genkō mode. The boundary test asserts against the real exports of `index.ts`, not a hand-written list.
+
+**Rejected.**
+
+- Candidate 4's own undo history. The macOS Edit menu sends Cmd+Z to the textarea's native undo, so a second history gives undo two owners.
+- Candidate 3's half-cell lattice for Latin. After an odd number of narrow characters every later kanji is half a cell off the grid, and in tbRl upright glyphs advance 1em whatever the measurer says (layout.ts:311-317).
+- Candidate 3's roughly 18-member handle, where the palette coordinates seven calls to hand focus back. `suspend()` and its token do that in one call.
+- Candidate 4's `onKeyIntercept` hook in the core. The app listens on `window` in the capture phase.
+
+**Experiments that settle the open forks, run before the code that depends on them.**
+
+1. Layout tests on `FixedMeasurer`, both directions, text `"ABC12漢字。\nAb漢"` and others: per-paragraph runs equal whole-text runs up to `lineOrigin`, every CJK origin on genkō paper is a multiple of the cell, tate-chu-yoko is off on genkō paper.
+2. A spike in `tauri dev` on macOS: whether `execCommand("insertText")` replace-all is one native undo step, whether the predefined Edit menu delivers Cmd+Z/X/C/V to the hidden textarea, the sign and start position of `scrollLeft` under `direction: rtl`, and whether a blurred textarea keeps its selection. If rtl misbehaves, the scroller stores the distance from the right edge instead.
+3. IME candidate window position with a `vertical-rl` sink at the caret. This needs a person at the keyboard or computer-use automation.
+
+**Defaults chosen without asking, each reversible.** Palette hotkey Mod+K. Ctrl+A and Ctrl+E go to the visual line or column. One Latin letter per cell on genkō paper, centred. Select-all on Linux is Ctrl+Shift+A and a palette row. Files are UTF-8 with a Shift_JIS read fallback.
+
+## Tradeoffs accepted
+
+- We accept depending on the deprecated `execCommand("insertText")` in exchange for native undo with OS-correct grouping and zero undo code.
+- We accept a single underline for the whole composition (no active-clause highlight) in exchange for native IME in every engine.
+- We accept splitting the whole value on `"\n"` on every input (O(n), about 1 ms per 200k characters) in exchange for having no incremental index that can drift.
+- We accept estimated scroll extents for large files and a full relayout on every appearance change, including toggling back, in exchange for a constant open time and one cache-invalidation rule.
+- On genkō paper, we accept one Latin letter per cell (not two) and blank cells from 追い出し in exchange for exact cell alignment with no engine changes. Two letters per cell would need half-cell advances, and an odd-length word would shift everything after it by half a cell.
+- We accept that genkō cells shrink below the chosen size in small windows in exchange for keeping the 20-character format.
+- We accept a minimal native Edit menu on macOS, in the OS bar and never in the sheet, in exchange for a working clipboard and undo in WKWebView.
+- We accept saving Shift_JIS input back as UTF-8 in exchange for not shipping an encoder.
+- We accept a two-package workspace from the first commit in exchange for a core boundary that the build enforces.
+
+## Alternatives considered
+
+- **Own document model + `beforeinput`/EditContext on a contenteditable sink.** EditContext is Chromium-only. On WebKit we would be reconciling uncancelable composition after the fact, and we would also need our own undo, clipboard and selection model. The interface would be no smaller, and the hidden complexity is the most bug-prone kind.
+- **CodeMirror-style sink textarea holding only the selection, plus our own rope and undo.** It splits text ownership between our model and the browser's composition, so the two must be merged every keystroke. That is right for a collaborative code editor and too much for one sheet of paper.
+- **contenteditable (ProseMirror is excluded) with stone only for preview.** The editing screen would not be typeset, which removes the product's reason to exist.
+- **Genkō alignment via `letterSpacing` for the cell pitch.** It drifts at 「……」「——」, because stone does not add spacing between inseparable pairs.
+- **The native Tauri menu as the command surface.** It is a second registry next to the palette, and on Linux it draws chrome inside the window.
+
+## Implementation reconciliation
+
+## Open questions and risks
+
+- Can a 1em `wrap=off` textarea at the caret keep the IME candidate window next to our caret in WKWebView and WebKitGTK (IBus, Fcitx)? In particular, does a `vertical-rl` textarea make the OS lay the window out for vertical text? I could not verify this by reading.
+- Does `centerGlyphsInCells` (moving `run.position` after layout) compose with the engine's `"emulated"` WebKit vertical-form transforms, which shift punctuation such as 、。 relative to the origin? Does 、 still land in the cell's upper-right corner?
+- Is per-paragraph relayout fast enough while typing in a 2,000+ character paragraph? Intl.Segmenter word and grapheme segmentation run on the whole paragraph each time. This is unmeasured.
+- Does `execCommand("insertText")` over a 1 MB replace-all stay responsive in WebKit, and is it one undo step there?
+- Does document `selectionchange` fire for textarea selection in WebKitGTK?
+- On Linux, select-all lives only in the palette, because Ctrl+A is line start. Is that acceptable?
+- Should Ctrl+A/E go to the start/end of the visual line or column (proposed) or of the paragraph, and should a second press continue to the paragraph boundary?
+- On genkō paper, should Latin be one letter per cell (proposed), or should the user be told to type full-width?
+- Is Mod+K right for the palette, and Mod+Shift+V for the direction toggle? On macOS, Ctrl+K stays Cocoa's kill-line in the textarea.
+- Does `preventDefault` on Mod+= / Mod+- stop page zoom in Safari (the browser build)?
+- Does Tauri 2 add any default menu on macOS that would duplicate ours, and is `__TAURI_INTERNALS__` stable across 2.x?
+- Does fontdb's system scan of a large Linux font set finish in under about 500 ms the first time the 書体 level opens?
+
+## Next implementation step
+
+Scaffold the workspace with `packages/sheet` and its exports map, then build `paper.ts`, `layout-store.ts` and `geometry.ts` against `FixedMeasurer`. The tests cover offset↔run round-trips, caret rects at soft wraps in both directions, linePrev/lineNext with a goal column, and genkō frames equal to cells.

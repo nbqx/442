@@ -1,0 +1,36 @@
+# todo (poteto-mode / Feature playbook)
+
+- [x] 1. `how` over the affected subsystem. — skip: greenfield。対象は stone_engine_js のみで、README と src/{index,vanilla,engine,types,context}.ts を直接読んだ
+- [x] 2. `architect` for parallel design exploration. — 4 案 + 審査役。土台は候補 1。docs/design/ に確定版
+- [ ] 3. Write the throughput checkpoint as four todo items.
+  - [x] Blocking first steps. — 骨組み(pnpm workspace、packages/sheet の入口と境界)と、レイアウト層のテスト(段落の同等性、マス目の整列)。これが通るまでキャレットの実装に入らない
+  - [x] Independent workstreams. — (a) packages/sheet のレイアウト層 (b) src-tauri の殻と WebKit スパイク。ファイルが重ならないので並行。エディタの DOM 層とアプリ層は (a) の後に直列
+  - [x] Shared mutable state. — 委譲先ごとに別の worktree と別のブランチ。共有するのは main の最初のコミットだけ
+  - [x] Smallest safe decomposition. — 1) レイアウト層 2) エディタ DOM 層 3) アプリ層(設定、コマンド木、パレット、検索、ファイル、フォント) 4) Tauri 統合。各段階はテストか実画面の確認で閉じる
+- [ ] 4. Delegate code-writing to a subagent using your configured feature model with a specific scope.
+- [ ] 5. Verify on the matching surface. "Inconclusive" or wrong-surface is not a pass. Flag it.
+- [ ] 6. Rebase into small, ordered commits. Stack follow-ups.
+- [ ] 7. If the design is contested, `interrogate` before shipping.
+- [ ] 8. Run **Opening a PR**.
+
+## 調査でわかったこと
+
+- stone-engine.js 0.3.1 は npm 公開済み。表示専用で、編集機能(カーソル・選択)は移植されていない
+- `layoutText()` が文字ごとの `runs`(position / frame / line)を返す。`closestRunIndex(point)`、`firstRunFrame(line)`、`lineRanges()` があり、キャレットと選択を自前で描く材料はそろっている
+- 参考の fastdiff は Tauri 2、`apps/desktop/src-tauri`、bundle targets に deb / appimage を含む。Linux のクロスビルドはやらないと決めてある
+
+## 追加要求
+
+- 縦書きと横書きを切り替えられること(ユーザーから 2 通目の指示)
+- ProseMirror は使わない(ユーザーと合意)
+- 原稿用紙のマス目表示を切り替えられること(ユーザーから 3 通目の指示)
+- フォントを OS にインストールされているものから選べること(ユーザーから 4 通目の指示)
+
+## 実測(スパイク。ヘッドレス Chrome 157、18px、640px、justify、5 回の中央値)
+
+layout + svgString + innerHTML の合計。約 450 字 3.7ms、約 5,400 字 40ms、約 2 万字 172ms(横)/ 138ms(縦)、約 10 万字 826ms / 845ms。
+結論: 全文の組み直しは 5 千字あたりで 1 フレームを超える。段落ごとに組み、見えている段落だけ描く。WebKit では未計測。
+スパイクは scratchpad/spike/index.html。
+- 操作はメニューバーではなく、ホットキーで出るドリルダウン式のフローティングウィンドウから行う(ユーザーから 5 通目の指示)
+- 文字サイズと行間を変えられること(ユーザーから 6 通目の指示)
+- レンダリングと編集の部分を、ほかのアプリから使えるモジュールとして切り出せるようにする。切り出し作業は後回しでよいが、境界は最初から守る(ユーザーから 7 通目の指示)
