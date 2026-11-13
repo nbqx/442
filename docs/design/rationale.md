@@ -148,6 +148,8 @@ So:
 
 A second spike measures the details this rests on: which textarea style causes the per-newline cost, the cost of one keystroke at 1,000 to 300,000 characters, whether `historyUndo` can be cancelled, and what `setRangeText` does to the selection.
 
+**Genkō paper is dropped, decided by the user after seeing the rendered sample.** The app has plain white paper only. Every genkō item in this document, in `requirements.md` (追加要求 2) and in `sketch.ts` is void: `Paper`, `GridMetrics`, `GridMeasurer`, `centerGlyphsInCells`, the grid layer, the 紙 command, and the genkō look decisions below. `Appearance` is `{ direction, type, size, lineGap, maxInlineEm, maxColumnEm }`. `SheetInfo` is `{ canUndo, canRedo, composing }`. The genkō code that already landed in the layout layer is deleted, not disabled.
+
 **Look, decided with the user from a rendered sample.** These override the palette and grid descriptions above.
 
 - The sheet fills the window. No desk colour, no shadow, no border.
