@@ -152,6 +152,8 @@ A second spike measures the details this rests on: which textarea style causes t
 
 **Alignment, kinsoku and punctuation, from the user.** `Appearance` gains `align: "justify" | "start" | "center" | "end"`, default `"justify"`, for the whole document. Its final shape is `{ direction, type, size, lineGap, align, maxInlineEm, maxColumnEm }`. The menu has a 揃え branch with 両端揃え, 行頭揃え, 中央揃え and 行末揃え. Kinsoku stays on and punctuation uses stone's contextual squeezing on every path. Tests pin what the user sees: no line starts with 、。」） or a small kana or ー, no line ends with 「（, 「……」 and 「——」 stay together, and consecutive punctuation is squeezed. Caret and selection use the squeezed frames.
 
+**Kinsoku and punctuation settings, decided with the user.** `Appearance` gains `kinsoku: boolean` (default true) and `punctuation: "contextual" | "full" | "half"` (default contextual), mapped to stone's `kinsoku` and `punctuationMode`. Final shape: `{ direction, type, size, lineGap, align, kinsoku, punctuation, maxInlineEm, maxColumnEm }`. The menu has 禁則 and 約物の詰め branches. `dividesByWords` stays on and is not a setting. Kinsoku strength, editable character lists and hanging punctuation are not possible from outside the engine: its character sets are fixed constants in `punctuation.ts` and `KINSOKU_HANGING` is unused. Those are a separate piece of work on stone_engine_js, not part of this app.
+
 **Look, decided with the user from a rendered sample.** These override the palette and grid descriptions above.
 
 - The sheet fills the window. No desk colour, no shadow, no border.
