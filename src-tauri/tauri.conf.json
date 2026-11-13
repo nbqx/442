@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "memo",
+  "productName": "442",
   "version": "0.1.0",
   "identifier": "dev.memo.sheet",
   "build": {
@@ -12,7 +12,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "memo",
+        "title": "442",
         "width": 960,
         "height": 800,
         "resizable": true

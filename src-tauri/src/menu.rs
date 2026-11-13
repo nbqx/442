@@ -7,7 +7,7 @@ pub fn install<R: Runtime>(app: &App<R>) -> tauri::Result<()> {
   let handle = app.handle();
   let app_menu = Submenu::with_items(
     handle,
-    "memo",
+    "442",
     true,
     &[
       &PredefinedMenuItem::about(handle, None, None)?,

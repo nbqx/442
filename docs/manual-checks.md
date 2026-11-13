@@ -15,7 +15,7 @@ Each check lists the steps, then what you should see. Write down any difference.
 
 1. Start the app and watch the window as it opens.
 
-Expected: the window is titled `memo`. It shows white paper that fills the window. No black or
+Expected: the window is titled `442`. It shows white paper that fills the window. No black or
 grey frame shows before the paper. A caret blinks at the top left.
 
 ## 2. Edit menu with the keyboard
