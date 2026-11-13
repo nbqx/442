@@ -126,6 +126,12 @@ Where this section and the rest of the document or `sketch.ts` disagree, this se
 2. A spike in `tauri dev` on macOS: whether `execCommand("insertText")` replace-all is one native undo step, whether the predefined Edit menu delivers Cmd+Z/X/C/V to the hidden textarea, the sign and start position of `scrollLeft` under `direction: rtl`, and whether a blurred textarea keeps its selection. If rtl misbehaves, the scroller stores the distance from the right edge instead.
 3. IME candidate window position with a `vertical-rl` sink at the caret. This needs a person at the keyboard or computer-use automation.
 
+**Security amendments, from the automated review of the design commit.**
+
+- File access in Tauri goes through handles, not paths. The open and save dialogs run in Rust. Rust keeps the chosen paths in a table and returns an opaque id. `read_file` and `write_file_atomic` take only that id, so the WebView cannot name an arbitrary path. This replaces "plugin-dialog for paths, then `read_file(path)`" in the Files paragraph and in `FileHost`.
+- Paragraph SVG is inserted as an HTML string. The engine escapes text with `escapeText` and attribute values, including `font-family`, with `escapeAttr` (render/svg.ts:405-411, 460-472). The core keeps that as the only string path, and a test feeds `<script>`, quotes and `&` through text and through a font family name and asserts the parsed DOM has no element other than the engine's own. Font family names from settings or the typed-name prompt are validated at the settings boundary (no quotes, angle brackets, semicolons or control characters).
+- `tauri.conf.json` sets a CSP with `script-src 'self'` and no inline script. The browser build sets the same policy in a meta tag.
+
 **Defaults chosen without asking, each reversible.** Palette hotkey Mod+K. Ctrl+A and Ctrl+E go to the visual line or column. One Latin letter per cell on genkō paper, centred. Select-all on Linux is Ctrl+Shift+A and a palette row. Files are UTF-8 with a Shift_JIS read fallback.
 
 ## Tradeoffs accepted
