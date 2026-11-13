@@ -26,9 +26,9 @@ export interface Sink {
  * The OS opens the candidate window under the sink's box and lets it run to the right from the box's
  * left edge. From the caret, or from any column to its left, the window lies across the composing
  * string, which runs down the caret's column. From the column to the right it covers only text that
- * is already written.
+ * is already written. The user chose one and a half columns in the desktop app.
  */
-export const IME_COLUMN_OFFSET = 1;
+export const IME_COLUMN_OFFSET = 1.5;
 
 /**
  * Where the sink's box goes on the surface for a drawn caret. In lrTb it is the caret. In tbRl it is

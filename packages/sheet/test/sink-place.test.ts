@@ -9,7 +9,7 @@ describe("sinkPlace", () => {
     expect(sinkPlace({ x: 400, y: 120, width: 2, height: 18 }, "lrTb", PITCH, WINDOW)).toEqual({ x: 400, y: 120 });
   });
 
-  it("puts the sink one column pitch to the right of the caret's column, at the caret's height, in vertical writing", () => {
+  it("puts the sink IME_COLUMN_OFFSET column pitches to the right of the caret's column, at the caret's height, in vertical writing", () => {
     const at = sinkPlace({ x: 800, y: 120, width: 18, height: 2 }, "tbRl", PITCH, WINDOW);
     expect(at).toEqual({ x: 800 + IME_COLUMN_OFFSET * PITCH, y: 120 });
   });

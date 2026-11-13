@@ -342,7 +342,7 @@ try {
     check(tbRlCaret.ok && tbRlCaret.rect.width > tbRlCaret.rect.height, "caretRect() in tbRl is the drawn horizontal caret bar in viewport coordinates", tbRlCaret);
     {
       const rect = await evaluate("sheet.caretRect()");
-      check(start.sink.x > rect.x + EM - 0.01 && start.sink.x - rect.x <= PITCH + 0.01 && near(start.sink.y, rect.y) && near(start.sink.w, EM) && near(start.sink.h, EM), "in vertical writing the hidden textarea is a 1 em box to the right of the caret's column, at most one column pitch from caretRect(), at the same height, so an IME window opens over written text and not over the column being typed", [start.sink, rect]);
+      check(start.sink.x > rect.x + EM - 0.01 && start.sink.x - rect.x <= 1.5 * PITCH + 0.01 && near(start.sink.y, rect.y) && near(start.sink.w, EM) && near(start.sink.h, EM), "in vertical writing the hidden textarea is a 1 em box to the right of the caret's column, at most one and a half column pitches from caretRect(), at the same height, so an IME window opens over written text and not over the column being typed", [start.sink, rect]);
       await select(3);
       const before = await state();
       const beforeRect = await evaluate("sheet.caretRect()");
@@ -614,7 +614,7 @@ try {
       await frames();
       const atEdge = await state();
       const rect = await evaluate("sheet.caretRect()");
-      check(rect.x < PITCH && near(atEdge.sink.x - rect.x, PITCH), "with the caret in the window's leftmost column the hidden textarea is one column pitch to the right", [atEdge.sink, rect]);
+      check(rect.x < PITCH && near(atEdge.sink.x - rect.x, 1.5 * PITCH), "with the caret in the window's leftmost column the hidden textarea is one and a half column pitches to the right", [atEdge.sink, rect]);
       await typeCharacter("x");
       await frames();
       const typedAtEdge = await state();
@@ -624,7 +624,7 @@ try {
       await frames();
       const last = await state();
       const lastRect = await evaluate("sheet.caretRect()");
-      check(near(last.sink.x - lastRect.x, PITCH) && near(last.sink.y, lastRect.y), "in the document's last column the hidden textarea is one column pitch to the right", [last.sink, lastRect]);
+      check(near(last.sink.x - lastRect.x, 1.5 * PITCH) && near(last.sink.y, lastRect.y), "in the document's last column the hidden textarea is one and a half column pitches to the right", [last.sink, lastRect]);
     }
     await appear({});
   }
