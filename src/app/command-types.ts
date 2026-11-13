@@ -1,7 +1,7 @@
 import type { Host } from "../host/types";
 import type { Appearance } from "./appearance";
 import type { DocumentSession } from "./document";
-import type { Sheet } from "./sheet";
+import type { SheetHandle } from "@memo/sheet";
 import type { SettingsStore } from "./settings";
 
 export interface Ui {
@@ -9,7 +9,7 @@ export interface Ui {
 }
 
 export interface AppContext {
-  readonly sheet: Sheet;
+  readonly sheet: SheetHandle;
   readonly host: Host;
   readonly settings: SettingsStore;
   readonly doc: DocumentSession;

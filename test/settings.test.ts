@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_APPEARANCE } from "../src/app/appearance";
+import { DEFAULT_APPEARANCE, DEFAULT_TYPE } from "../src/app/appearance";
 import { SETTINGS_KEY, loadSettings, parseSettings, settingsStore } from "../src/app/settings";
 import { memoryStorage, stubSheet } from "./helpers";
 
@@ -9,6 +9,7 @@ describe("parseSettings", () => {
       expect(parseSettings(raw).appearance).toEqual(DEFAULT_APPEARANCE);
     }
     expect(DEFAULT_APPEARANCE).toMatchObject({ size: 18, lineGap: 0.9, maxInlineEm: 40, maxColumnEm: 30, align: "justify", kinsoku: true, punctuation: "contextual" });
+    expect(DEFAULT_APPEARANCE.type).toEqual({ japanese: "Hiragino Mincho ProN", fallback: "serif", latin: { kind: "followJapanese" } });
   });
 
   it("falls back field by field and keeps the valid fields", () => {
@@ -39,9 +40,14 @@ describe("parseSettings", () => {
     "rejects the family name %j",
     (name) => {
       const a = parseSettings({ appearance: { type: { japanese: name, latin: { kind: "family", family: name } } } }).appearance;
-      expect(a.type).toEqual({ japanese: null, latin: { kind: "followJapanese" } });
+      expect(a.type).toEqual(DEFAULT_TYPE);
     },
   );
+
+  it("keeps a null family and a known fallback class, and defaults an unknown class", () => {
+    expect(parseSettings({ appearance: { type: { japanese: null, fallback: "sans-serif" } } }).appearance.type).toMatchObject({ japanese: null, fallback: "sans-serif" });
+    expect(parseSettings({ appearance: { type: { japanese: "Osaka", fallback: "cursive" } } }).appearance.type.fallback).toBe("serif");
+  });
 
   it("keeps a plain family name", () => {
     const a = parseSettings({ appearance: { type: { japanese: "Hiragino Mincho ProN", latin: { kind: "followJapanese" } } } }).appearance;

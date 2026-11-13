@@ -3,10 +3,10 @@ import { DEFAULT_APPEARANCE, type Appearance } from "../src/app/appearance";
 import type { AppContext } from "../src/app/command-types";
 import type { DocumentSession } from "../src/app/document";
 import { loadSettings, settingsStore, type SettingsStorage } from "../src/app/settings";
-import type { Sheet } from "../src/app/sheet";
+import type { SheetHandle } from "@memo/sheet";
 import type { Host } from "../src/host/types";
 
-export interface StubSheet extends Sheet {
+export interface StubSheet extends SheetHandle {
   readonly edits: { start: number; end: number; replacement: string }[];
   readonly appearanceCalls: Appearance[];
 }
@@ -28,6 +28,7 @@ export function stubSheet(initialText = ""): StubSheet {
     },
     select: () => undefined,
     selection: () => ({ anchor: range(0, 0).start, head: range(0, 0).start, affinity: "downstream" }),
+    caretRect: () => ({ x: 0, y: 0, width: 1, height: 18 }),
     setHighlights: () => undefined,
     appearance: () => appearance,
     setAppearance(a) {

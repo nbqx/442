@@ -1,5 +1,5 @@
 import type { DocText, FileRef, Host } from "../host/types";
-import type { Sheet } from "./sheet";
+import type { SheetHandle } from "@memo/sheet";
 
 export interface DocumentSession {
   newDoc(): void;
@@ -23,7 +23,7 @@ interface OpenState {
   savedText: string;
 }
 
-export function createDocumentSession(sheet: Sheet, host: Host, onState: () => void): DocumentSession {
+export function createDocumentSession(sheet: SheetHandle, host: Host, onState: () => void): DocumentSession {
   const state: OpenState = { ref: null, eol: "\n", encoding: "utf-8", savedText: "" };
   const snapshot = (): DocText => ({ text: sheet.text(), eol: state.eol, encoding: state.encoding === "shift_jis" ? "utf-8" : state.encoding });
   const afterSave = (ref: FileRef | null, doc: DocText): void => {
