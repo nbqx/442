@@ -132,6 +132,8 @@ Where this section and the rest of the document or `sketch.ts` disagree, this se
 - Paragraph SVG is inserted as an HTML string. The engine escapes text with `escapeText` and attribute values, including `font-family`, with `escapeAttr` (render/svg.ts:405-411, 460-472). The core keeps that as the only string path, and a test feeds `<script>`, quotes and `&` through text and through a font family name and asserts the parsed DOM has no element other than the engine's own. Font family names from settings or the typed-name prompt are validated at the settings boundary (no quotes, angle brackets, semicolons or control characters).
 - `tauri.conf.json` sets a CSP with `script-src 'self'` and no inline script. The browser build sets the same policy in a meta tag.
 
+**Build order and output, from the user.** The web build comes first and must run as a standalone `index.html`. Tauri wraps that same build afterwards. So `pnpm build` produces `dist/index.html` with its script and styles inlined into the one file, and the file works when opened directly from disk (`file://`), where browsers refuse separate ES module files. No dev server is needed to use the app. Everything that needs Tauri sits behind `Host`, and the browser `Host` is the default, so the single file is complete without it. `src-tauri` sets `frontendDist` to `../dist` and adds nothing to the web code except the Tauri `Host`.
+
 **Defaults chosen without asking, each reversible.** Palette hotkey Mod+K. Ctrl+A and Ctrl+E go to the visual line or column. One Latin letter per cell on genkō paper, centred. Select-all on Linux is Ctrl+Shift+A and a palette row. Files are UTF-8 with a Shift_JIS read fallback.
 
 ## Tradeoffs accepted
