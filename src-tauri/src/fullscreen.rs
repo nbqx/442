@@ -68,8 +68,10 @@ pub async fn on_main<R: Runtime, T: Send + 'static>(
 pub mod macos {
   use std::sync::atomic::Ordering;
 
-  use objc2::{sel, MainThreadMarker};
-  use objc2_app_kit::{NSApplication, NSApplicationPresentationOptions, NSColor, NSWindow, NSWindowCollectionBehavior};
+  use dispatch2::{DispatchQueue, MainThreadBound};
+  use objc2::rc::Retained;
+  use objc2::{sel, MainThreadMarker, Message};
+  use objc2_app_kit::{NSApplication, NSApplicationPresentationOptions, NSColor, NSResponder, NSWindow, NSWindowCollectionBehavior};
   use objc2_foundation::{NSObjectProtocol, NSPoint, NSRect, NSSize};
   use tauri::{Manager, Runtime, WebviewWindow};
 
@@ -113,6 +115,20 @@ pub mod macos {
     }
   }
 
+  /// tao hands the keyboard to its own view each time it changes the window's style, which leaves
+  /// the page deaf to every key until it is clicked. Leaving full screen changes the style in a
+  /// block tao queues on the main queue, so the keyboard goes back in a block queued behind it.
+  fn return_keyboard(ns_window: &NSWindow, to: Option<Retained<NSResponder>>, mtm: MainThreadMarker) {
+    let Some(to) = to else { return };
+    let held = MainThreadBound::new((ns_window.retain(), to), mtm);
+    DispatchQueue::main().exec_async(move || {
+      if let Some(mtm) = MainThreadMarker::new() {
+        let (ns_window, to) = held.get(mtm);
+        ns_window.makeFirstResponder(Some(to));
+      }
+    });
+  }
+
   pub fn set<R: Runtime>(window: &WebviewWindow<R>, on: bool) -> Result<bool, String> {
     let mtm = MainThreadMarker::new().ok_or("not on the main thread")?;
     let state = window.state::<Fullscreen>();
@@ -121,6 +137,7 @@ pub mod macos {
     }
     let ns_window = unsafe { ns_window(window)? };
     let app = NSApplication::sharedApplication(mtm);
+    let keyboard = ns_window.firstResponder();
     if on {
       window.set_simple_fullscreen(true).map_err(|e| e.to_string())?;
       app.setPresentationOptions(HIDDEN);
@@ -131,6 +148,7 @@ pub mod macos {
       ns_window.setBackgroundColor(Some(&NSColor::windowBackgroundColor()));
       window.set_simple_fullscreen(false).map_err(|e| e.to_string())?;
     }
+    return_keyboard(ns_window, keyboard, mtm);
     super::publish(window.app_handle(), on);
     Ok(on)
   }

@@ -176,6 +176,8 @@ Decided here, each reversible:
 
 **Typeface names in Japanese, from the user.** The typeface dropdowns show a font's Japanese name where it has one (ヒラギノ明朝 ProN), and the English name otherwise. A font entry has a drawing name and a label. Only the drawing name is stored. Families with a Japanese label come first in Japanese order, and the filter matches both names. This replaces the earlier decision to leave names in English.
 
+**The keyboard stays with the page across full screen.** tao makes its own view the window's first responder each time it changes the window's style mask, and simple full screen changes it on the way in and on the way out. After that no key reached the page until it was clicked, so Esc and the arrow keys did nothing. `src-tauri/src/fullscreen.rs` remembers the first responder before the change and gives it back on the main queue, behind the block tao queues when leaving. The user confirmed arrow keys and Esc right after Ctrl+Cmd+F, with no click.
+
 **Esc leaves full screen, from the user.** In the desktop app, Esc with no menu, panel or prompt open and no composition in progress leaves full screen. An open menu or panel takes Esc first, as before. This replaces "Esc must not leave full screen in the desktop app".
 
 **Full screen, from the user.** The app can fill the whole screen with nothing but the sheet. A row 全画面表示 sits in the context menu's last group, above 設定…, with ✓ while it is on, and the shortcut is Ctrl+Cmd+F on macOS and F11 elsewhere. The desktop app uses the window's native full screen. The browser build uses the Fullscreen API, where the browser's own Esc leaves full screen. It is one more member of the `Host` seam, and the app does not know which implementation it has.

@@ -1835,6 +1835,7 @@ dependencies = [
 name = "memo"
 version = "0.1.0"
 dependencies = [
+ "dispatch2",
  "fontdb",
  "getrandom 0.3.4",
  "objc2",
