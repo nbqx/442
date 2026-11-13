@@ -1,3 +1,4 @@
+import type { SheetInfo } from "@memo/sheet";
 import type { Appearance } from "../appearance";
 import { SETTINGS, formatValue, fraction, type ContinuousSetting, type PickOption, type PickSetting, type Setting } from "../settings-table";
 import { element, type Point } from "./dom";
@@ -21,6 +22,7 @@ export interface Effective {
   readonly size: number;
   readonly chars: number;
   readonly reduced: { readonly size: boolean; readonly chars: boolean };
+  readonly latin: SheetInfo["latin"];
 }
 
 export interface PanelSync {
@@ -76,9 +78,15 @@ function autoText(setting: ContinuousSetting, value: number, effective: Effectiv
   return formatValue(setting, value);
 }
 
-function faceText(setting: PickSetting, a: Appearance): string {
-  if (setting.options === "fonts") return a.type.japanese ?? "既定";
-  return setting.options.find((o) => o.isCurrent(a))?.label ?? "";
+/** A face's pale note says the core chose the value: 自動, or 自動（代替） when the chosen family is not on this machine. */
+function faceText(setting: PickSetting, a: Appearance, effective: Effective): { readonly name: string; readonly note: string } {
+  if (setting.id === "type") return { name: a.type.japanese ?? "既定", note: "" };
+  if (setting.id === "latinType") {
+    const { family, source } = effective.latin;
+    const name = family ?? "和文と同じ";
+    return source === "chosen" ? { name, note: "" } : { name, note: source === "missing" ? "自動（代替）" : "自動" };
+  }
+  return { name: setting.options.find((o) => o.isCurrent(a))?.label ?? "", note: "" };
 }
 
 export function createPanelView(parent: HTMLElement, events: PanelEvents): PanelView {
@@ -153,7 +161,7 @@ export function createPanelView(parent: HTMLElement, events: PanelEvents): Panel
     const list = element("div", "drop-list");
     list.hidden = true;
     list.setAttribute("role", "listbox");
-    const filter = setting.options === "fonts" ? element("input", "drop-filter") : null;
+    const filter = setting.fonts !== null ? element("input", "drop-filter") : null;
     if (filter !== null) {
       filter.type = "text";
       filter.placeholder = "絞り込み";
@@ -224,7 +232,10 @@ export function createPanelView(parent: HTMLElement, events: PanelEvents): Panel
           return;
         }
         if (setting.kind !== "pick" || row.kind !== "pick") return;
-        row.face.textContent = faceText(setting, view.committed);
+        const face = faceText(setting, view.committed, view.effective);
+        row.face.replaceChildren(face.name, ...(face.note === "" ? [] : [element("span", "setting-unit", face.note)]));
+        const latin = view.committed.type.latin;
+        row.face.title = setting.id === "latinType" && view.effective.latin.source === "missing" && latin.kind === "family" ? `${latin.family} はこの環境にないため、自動で選んだ書体を使っています` : "";
         const open = view.drop?.row === i ? view.drop : null;
         row.drop.dataset["open"] = String(open !== null);
         row.list.hidden = open === null;

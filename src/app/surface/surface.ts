@@ -10,6 +10,7 @@ import {
   settled,
   type ContinuousId,
   type ContinuousSetting,
+  type FontField,
   type PickOption,
   type PickSetting,
 } from "../settings-table";
@@ -135,24 +136,25 @@ export function createSurface(deps: SurfaceDeps): SurfaceControl {
     return found;
   }
 
-  function fontOptions(filter: string): readonly PickOption[] {
+  function fontOptions(field: FontField, filter: string): readonly PickOption[] {
     if (fonts === null) return [];
-    const options: PickOption[] = fonts.families
+    const option = (family: string, label: string): PickOption => ({
+      label,
+      apply: (a) => field.choose(a, family),
+      isCurrent: (a) => field.chosen(a) === family,
+    });
+    const options = fonts.families
       .filter((f) => isValidFamilyName(f.family) && matchesFilter({ label: f.displayName, keywords: [f.family] }, filter))
-      .map((f) => ({
-        label: f.displayName,
-        apply: (a) => ({ ...a, type: { ...a.type, japanese: f.family } }),
-        isCurrent: (a) => a.type.japanese === f.family,
-      }));
+      .map((f) => option(f.family, f.displayName));
     const typed = filter.trim();
-    if (fonts.probed && options.length === 0 && isValidFamilyName(typed) && app.host.fonts.has(typed)) {
-      options.push({ label: typed, apply: (a) => ({ ...a, type: { ...a.type, japanese: typed } }), isCurrent: (a) => a.type.japanese === typed });
-    }
+    if (fonts.probed && options.length === 0 && isValidFamilyName(typed) && app.host.fonts.has(typed)) options.push(option(typed, typed));
     return options;
   }
 
   function optionsOf(setting: PickSetting, filter: string): readonly PickOption[] {
-    return setting.options === "fonts" ? fontOptions(filter) : setting.options;
+    if (setting.fonts === null) return setting.options;
+    const fixed = setting.options.filter((o) => matchesFilter({ label: o.label, keywords: [] }, filter));
+    return [...fixed, ...fontOptions(setting.fonts, filter)];
   }
 
   function dropView(s: PanelSurface): { row: number; highlighted: number | null; options: readonly PickOption[]; note: string } | null {
@@ -160,7 +162,7 @@ export function createSurface(deps: SurfaceDeps): SurfaceControl {
     const setting = SETTINGS[s.drop.row];
     if (setting?.kind !== "pick") return null;
     const options = optionsOf(setting, s.drop.filter);
-    const note = setting.options === "fonts" && fonts === null ? "読み込み中…" : options.length === 0 ? "該当なし" : "";
+    const note = setting.fonts !== null && fonts === null ? "読み込み中…" : options.length === 0 ? "該当なし" : "";
     return { row: s.drop.row, highlighted: s.drop.highlighted, options, note };
   }
 
@@ -180,7 +182,7 @@ export function createSurface(deps: SurfaceDeps): SurfaceControl {
       }
     } else if (state.kind === "panel") {
       const info = sheet.info();
-      panel.sync({ effective: { size: info.effectiveSize, chars: info.charsPerLine, reduced: info.reduced }, shown: motionAppearance(), committed: committed(), row: state.row, held: state.drag?.row ?? null, drop: dropView(state) });
+      panel.sync({ effective: { size: info.effectiveSize, chars: info.charsPerLine, reduced: info.reduced, latin: info.latin }, shown: motionAppearance(), committed: committed(), row: state.row, held: state.drag?.row ?? null, drop: dropView(state) });
     } else if (state.kind === "prompt") {
       promptStatus.textContent = state.message;
     }
@@ -545,7 +547,7 @@ export function createSurface(deps: SurfaceDeps): SurfaceControl {
     }
     const setting = SETTINGS[row];
     if (setting?.kind !== "pick") return;
-    if (setting.options === "fonts") loadFonts();
+    if (setting.fonts !== null) loadFonts();
     settings.revert();
     const chosen = optionsOf(setting, "").findIndex((o) => o.isCurrent(committed()));
     setPanel({ drop: { row, highlighted: chosen === -1 ? null : chosen, filter: "" } });

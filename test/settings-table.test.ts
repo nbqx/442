@@ -3,8 +3,26 @@ import { DEFAULT_APPEARANCE } from "../src/app/appearance";
 import { LINE_PITCH, MEASURE, SETTINGS, SIZE, formatValue, fraction, settled } from "../src/app/settings-table";
 
 describe("the settings table", () => {
-  it("lists the nine settings in the panel's order", () => {
-    expect(SETTINGS.map((s) => s.label)).toEqual(["文字サイズ", "行送り", "行の文字数", "行の文字数を優先", "揃え", "組方向", "書体", "禁則", "約物の詰め"]);
+  it("lists the eleven settings in the panel's order", () => {
+    expect(SETTINGS.map((s) => s.label)).toEqual(["文字サイズ", "行送り", "行の文字数", "行の文字数を優先", "揃え", "組方向", "書体", "欧文書体", "欧文の大きさ", "禁則", "約物の詰め"]);
+  });
+
+  it("offers 自動 above the catalog for the Latin typeface and writes a picked family as the user's choice", () => {
+    const latin = SETTINGS.find((s) => s.id === "latinType");
+    if (latin?.kind !== "pick" || latin.fonts === null) throw new Error("a typeface pick expected");
+    expect(latin.options.map((o) => o.label)).toEqual(["自動"]);
+    expect(latin.options[0]?.isCurrent(DEFAULT_APPEARANCE)).toBe(true);
+    const chosen = latin.fonts.choose(DEFAULT_APPEARANCE, "Georgia");
+    expect(chosen.type).toEqual({ ...DEFAULT_APPEARANCE.type, latin: { kind: "family", family: "Georgia" } });
+    expect(latin.fonts.chosen(chosen)).toBe("Georgia");
+    expect(latin.options[0]?.apply(chosen).type).toEqual(DEFAULT_APPEARANCE.type);
+  });
+
+  it("names the Latin size policies 控えめ, the default, and 高さをそろえる", () => {
+    const sizing = SETTINGS.find((s) => s.id === "latinSizing");
+    if (sizing?.kind !== "pick") throw new Error("pick expected");
+    expect(sizing.options.map((o) => o.label)).toEqual(["控えめ", "高さをそろえる"]);
+    expect(sizing.options.find((o) => o.isCurrent(DEFAULT_APPEARANCE))?.label).toBe("控えめ");
   });
 
   it("settles size on a whole pixel, the line pitch on 0.05 and the line length on a whole character", () => {
@@ -32,7 +50,7 @@ describe("the settings table", () => {
 
   it("names the punctuation options in the order the user chose", () => {
     const punctuation = SETTINGS.find((s) => s.id === "punctuation");
-    if (punctuation?.kind !== "pick" || punctuation.options === "fonts") throw new Error("pick expected");
+    if (punctuation?.kind !== "pick") throw new Error("pick expected");
     expect(punctuation.options.map((o) => o.label)).toEqual(["連続するときのみ", "なし", "すべて"]);
   });
 
@@ -44,7 +62,7 @@ describe("the settings table", () => {
 
   it("offers every option list from the core and marks exactly one as current", () => {
     for (const setting of SETTINGS) {
-      if (setting.kind !== "pick" || setting.options === "fonts") continue;
+      if (setting.kind !== "pick" || setting.fonts !== null) continue;
       expect(setting.options.filter((o) => o.isCurrent(DEFAULT_APPEARANCE))).toHaveLength(1);
     }
   });

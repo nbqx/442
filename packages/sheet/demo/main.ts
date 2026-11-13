@@ -1,9 +1,15 @@
-import { DEFAULT_APPEARANCE, mount, range, type SheetChange, type SheetHandle } from "../src/index";
+import { DEFAULT_APPEARANCE, autoLatin, canvasFaceProbe, mount, range, type SheetChange, type SheetHandle } from "../src/index";
 
 declare global {
   interface Window {
     sheet: SheetHandle;
-    sheetApi: { readonly mount: typeof mount; readonly range: typeof range; readonly DEFAULT_APPEARANCE: typeof DEFAULT_APPEARANCE };
+    sheetApi: {
+      readonly mount: typeof mount;
+      readonly range: typeof range;
+      readonly DEFAULT_APPEARANCE: typeof DEFAULT_APPEARANCE;
+      readonly autoLatin: typeof autoLatin;
+      readonly canvasFaceProbe: typeof canvasFaceProbe;
+    };
     sheetChanges: SheetChange[];
   }
 }
@@ -18,7 +24,7 @@ if (paper === null) throw new Error("the demo page has no #paper element");
 
 const sheet = mount(paper, { text: SAMPLE, appearance: DEFAULT_APPEARANCE });
 window.sheet = sheet;
-window.sheetApi = { mount, range, DEFAULT_APPEARANCE };
+window.sheetApi = { mount, range, DEFAULT_APPEARANCE, autoLatin, canvasFaceProbe };
 window.sheetChanges = [];
 sheet.onChange((change) => window.sheetChanges.push(change));
 sheet.focus();

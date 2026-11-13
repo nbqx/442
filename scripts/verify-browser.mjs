@@ -245,6 +245,36 @@ const stored = () => evaluate(`JSON.parse(localStorage.getItem("memo.settings.v1
 const settingText = (id) => evaluate(`document.querySelector('.setting[data-id=${js(id)}] .setting-value').textContent`);
 const firstLineChars = () => evaluate(`(() => { const ys = [...document.querySelectorAll(".mms-para")][0].querySelectorAll("tspan[data-run]"); const first = ys[0].getAttribute("y"); return [...ys].filter((t) => t.getAttribute("y") === first).length; })()`);
 const glyphSize = () => evaluate(`Number(document.querySelector(".mms-para tspan[font-size]").getAttribute("font-size"))`);
+/** Each drawn run with the lead family and the size of the tspan that sets it. */
+const runFaces = () =>
+  evaluate(`[...document.querySelectorAll(".mms-para tspan[data-run]")].map((t) => ({ text: t.textContent, family: /^"([^"]+)"/.exec(t.parentElement.getAttribute("font-family"))?.[1] ?? null, size: Number(t.parentElement.getAttribute("font-size")) }))`);
+const latinRuns = async () => (await runFaces()).filter((r) => /[A-Za-z]/.test(r.text));
+const japaneseRuns = async () => (await runFaces()).filter((r) => /[\u3040-\u30ff\u4e00-\u9fff]/.test(r.text));
+const faceOf = (id) =>
+  evaluate(`(() => { const f = document.querySelector('.setting[data-id=${js(id)}] .drop-face'); return { name: f.firstChild?.textContent ?? "", note: f.querySelector(".setting-unit")?.textContent ?? "", title: f.title }; })()`);
+/** Independent of the app's own probe: a family is installed when it changes the width of a sample against two generic faces. */
+const installedInPage = (family) =>
+  evaluate(`(() => { const c = document.createElement("canvas").getContext("2d"); const w = (f) => { c.font = f; return c.measureText("Hamburgefonstiv 0123").width; }; return ["monospace", "serif"].some((g) => Math.abs(w('72px "' + ${js(family)} + '", ' + g) - w("72px " + g)) > 0.5); })()`);
+const SERIF_CANDIDATES = ["Baskerville", "Palatino", "Georgia", "Times New Roman", "Didot", "Hoefler Text", "Iowan Old Style", "Charter", "Noto Serif", "Liberation Serif", "DejaVu Serif"];
+const SANS_CANDIDATES = ["Helvetica Neue", "Avenir Next", "Optima", "Futura", "Gill Sans", "Arial", "Noto Sans", "Liberation Sans", "DejaVu Sans"];
+const MIXED = "1905年、雑誌 Hototogisu に連載。The quick brown fox jumps over 13 lazy dogs. 全11話、約 340,000 字。";
+async function caretSpan(start, end) {
+  await select(start);
+  const a = await sheet("caretRect()");
+  await select(end);
+  const b = await sheet("caretRect()");
+  return b.x - a.x;
+}
+async function chooseFamily(id, typed, label) {
+  const face = await rowCenter(`.setting[data-id=${js(id)}] .drop-face`, "");
+  await click(face.x, face.y);
+  await waitFor(`document.activeElement === document.querySelector('.setting[data-id=${js(id)}] .drop-filter')`, `the ${id} list opens with its filter focused`);
+  await typeText(typed);
+  await waitFor(`[...document.querySelectorAll('.setting[data-id=${js(id)}] .drop-option')].some((o) => o.textContent === ${js(label)})`, `typing ${typed} in the ${id} filter offers ${label}`);
+  const option = await rowCenter(`.setting[data-id=${js(id)}] .drop-option`, label);
+  await click(option.x, option.y);
+  await waitFor(`document.querySelector('.setting[data-id=${js(id)}] .drop').dataset.open === 'false'`, `choosing ${label} closes the ${id} list`);
+}
 
 /** The surfaces rise 3 px into place over 140 ms; positions and pixels are read after that. */
 const settle = () => sleep(220);
@@ -490,9 +520,9 @@ try {
     await openPanel();
     const [panel, ...rows] = [await box(".panel"), ...(await evaluate(`[...document.querySelectorAll(".setting")].map((r) => { const b = r.getBoundingClientRect(); return { top: b.top, bottom: b.bottom }; })`))];
     check(Math.abs(panel.x - 450) <= 1 && Math.abs(panel.y - 200) <= 1, "the panel opens where the menu stood", panel);
-    check(rows.length === 9 && rows.every((r, i) => i === 0 || r.top >= rows[i - 1].bottom - 3.5), "the panel's nine rows are stacked, each below the one before", rows);
+    check(rows.length === 11 && rows.every((r, i) => i === 0 || r.top >= rows[i - 1].bottom - 3.5), "the panel's eleven rows are stacked, each below the one before", rows);
     const names = await evaluate(`[...document.querySelectorAll(".setting")].map((r) => r.querySelector(".setting-name")?.textContent || r.textContent)`);
-    check(js(names) === js(["文字サイズ", "行送り", "行の文字数", "行の文字数を優先", "揃え", "組方向", "書体", "禁則", "約物の詰め"]), "the panel lists the settings in the table's order", names);
+    check(js(names) === js(["文字サイズ", "行送り", "行の文字数", "行の文字数を優先", "揃え", "組方向", "書体", "欧文書体", "欧文の大きさ", "禁則", "約物の詰め"]), "the panel lists the settings in the table's order", names);
     const values = await evaluate(`[...document.querySelectorAll(".setting-value")].map((v) => v.textContent)`);
     check(js(values) === js(["18px", "1.90字", "40字"]), "continuous values show their number with the unit, 行送り at 1.90字", values);
     const lines = await evaluate(`(() => { const ys = [...new Set([...document.querySelectorAll(".mms-para")][0].querySelectorAll("tspan[data-run]").values().map((t) => Number(t.getAttribute("y"))))]; return ys.slice(0, 2); })()`);
@@ -614,6 +644,102 @@ try {
     await typeText("Hiragino");
     await waitFor(`[...document.querySelectorAll('.setting[data-id="type"] .drop-option')].every((o) => o.textContent.includes("Hiragino"))`, "typing in the filter narrows the families");
     await closeAll("Esc closes the typeface list and the panel");
+  }
+
+  {
+    await sheet(`setText(${js(MIXED)})`);
+    await frames(3);
+    await openPanel();
+    const auto = await faceOf("latinType");
+    const info = await sheet("info()");
+    check(SERIF_CANDIDATES.includes(auto.name) && auto.note === "自動", "with Hiragino Mincho the 欧文書体 box names a serif candidate followed by a pale 自動", auto);
+    check(info.latin.family === auto.name && info.latin.source === "auto", "the box names the family info() reports as paired", info.latin);
+    check(await installedInPage(auto.name), `the paired ${auto.name} is installed, by a probe independent of the app's`);
+    const latin = await latinRuns();
+    const japanese = await japaneseRuns();
+    check(latin.length > 0 && latin.every((r) => r.family === auto.name), `every Latin glyph in the SVG is set in ${auto.name}`, latin.slice(0, 3));
+    check(japanese.length > 0 && japanese.every((r) => r.family === "Hiragino Mincho ProN"), "every Japanese glyph stays in Hiragino Mincho", japanese.slice(0, 3));
+    check((await faceOf("latinSizing")).name === "控えめ", "欧文の大きさ is 控えめ out of the box");
+    await shot("panel-latin");
+
+    await evaluate("window.__inked = 0; { const read = CanvasRenderingContext2D.prototype.getImageData; CanvasRenderingContext2D.prototype.getImageData = function (...args) { window.__inked++; return read.apply(this, args); }; }");
+    const sizeRow = await rowCenter('.setting[data-id="size"]', "文字サイズ");
+    await moveTo(sizeRow.x, sizeRow.y);
+    await send("Input.dispatchMouseEvent", { type: "mousePressed", x: sizeRow.x, y: sizeRow.y, button: "left", buttons: 1, clickCount: 1 });
+    for (let i = 1; i <= 6; i++) {
+      await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: sizeRow.x + i * 8, y: sizeRow.y, button: "left", buttons: 1 });
+      await frames(1);
+    }
+    await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: sizeRow.x + 48, y: sizeRow.y, button: "left", buttons: 0, clickCount: 1 });
+    await frames(3);
+    check((await appearance()).size > 18 && (await evaluate("window.__inked")) === 0, "dragging 文字サイズ relays the sheet and draws no ink sample: the pairing is not measured in a drag frame", [await appearance(), await evaluate("window.__inked")]);
+    await closeAll("Esc closes the panel after the size drag");
+    await press("0", "meta");
+    await waitFor("window.__memoSheet.appearance().size === 18", "Mod+0 restores the size before the size policy is compared");
+    await sheet("focus()");
+    await select(MIXED.length);
+    await typeText("abc");
+    await frames(2);
+    check((await evaluate("window.__inked")) === 0, "typing Latin text draws no ink sample either");
+    await sheet(`setText(${js(MIXED)})`);
+    await frames(3);
+
+    const modest = { latin: await latinRuns(), japanese: await japaneseRuns(), span: await caretSpan(MIXED.indexOf("Hototogisu"), MIXED.indexOf("Hototogisu") + 10), sink: await evaluate("getComputedStyle(document.querySelector('.mms-sink')).fontSize") };
+    await shot("mixed-modest");
+    await openPanel();
+    await pick("latinSizing", "高さをそろえる");
+    await closeAll("Esc closes the panel after choosing 高さをそろえる");
+    await frames(3);
+    const match = { latin: await latinRuns(), japanese: await japaneseRuns(), span: await caretSpan(MIXED.indexOf("Hototogisu"), MIXED.indexOf("Hototogisu") + 10), sink: await evaluate("getComputedStyle(document.querySelector('.mms-sink')).fontSize") };
+    await shot("mixed-match");
+    const ratio = (match.latin[0]?.size ?? 0) / (modest.latin[0]?.size ?? 1);
+    check(Math.abs(ratio - 1 / 0.9) < 0.01, "高さをそろえる sets the Latin glyphs one ninth larger than 控えめ", { modest: modest.latin[0], match: match.latin[0], ratio });
+    check(match.japanese.every((r) => r.size === 18) && modest.japanese.every((r) => r.size === 18), "the Japanese glyphs stay 18 px under both policies", [modest.japanese[0], match.japanese[0]]);
+    check(Math.abs(match.span / modest.span - ratio) < 0.01, "the caret moves across a Latin word by the same ratio as the glyphs, so the caret follows what is drawn", { modest: modest.span, match: match.span });
+    check(modest.sink === "18px" && match.sink === "18px", "the sink keeps the 1 em box of the Japanese size under both policies", [modest.sink, match.sink]);
+    check(Math.abs((await sheet("info().latin.scale")) * 18 - (match.latin[0]?.size ?? 0)) < 0.01, "info() reports the scale the Latin glyphs are drawn at", await sheet("info().latin"));
+
+    await openPanel();
+    await chooseFamily("type", "Kaku", "Hiragino Kaku Gothic ProN");
+    await frames(3);
+    const gothic = await faceOf("latinType");
+    check(SANS_CANDIDATES.includes(gothic.name) && gothic.note === "自動", "switching the Japanese typeface to a Gothic pairs a sans candidate", gothic);
+    check((await evaluate("window.__inked")) > 0, "a new Japanese typeface is measured: the ink counter sees the pairing");
+    check((await latinRuns()).every((r) => r.family === gothic.name), `the Latin glyphs follow to ${gothic.name}`);
+    await shot("panel-latin-gothic");
+    await chooseFamily("type", "Mincho", "Hiragino Mincho ProN");
+
+    await chooseFamily("latinType", "Georgia", "Georgia");
+    await frames(3);
+    const chosen = await faceOf("latinType");
+    check(chosen.name === "Georgia" && chosen.note === "", "a chosen Latin family shows in the box without 自動", chosen);
+    check((await latinRuns()).every((r) => r.family === "Georgia") && (await japaneseRuns()).every((r) => r.family === "Hiragino Mincho ProN"), "choosing Georgia sets the Latin glyphs in Georgia and leaves the Japanese in Hiragino Mincho");
+    const chosenMatch = (await latinRuns())[0]?.size ?? 0;
+    await pick("latinSizing", "控えめ");
+    await frames(3);
+    const chosenModest = (await latinRuns())[0]?.size ?? 0;
+    check(Math.abs(chosenModest / chosenMatch - 0.9) < 0.01, "the size policy scales a chosen Latin family too", { chosenMatch, chosenModest });
+    await pick("latinSizing", "高さをそろえる");
+    await closeAll("Esc closes the panel after choosing Georgia");
+    await reload();
+    check(js((await appearance()).type.latin) === js({ kind: "family", family: "Georgia" }) && (await appearance()).latinSizing === "match", "the chosen Latin family and size policy survive a reload", await appearance());
+    check((await sheet("info().latin.family")) === "Georgia", "after the reload the sheet sets the Latin in Georgia", await sheet("info().latin"));
+
+    await evaluate(`(() => { const s = JSON.parse(localStorage.getItem("memo.settings.v1")); s.appearance.type.latin = { kind: "family", family: "No Such Latin Face" }; localStorage.setItem("memo.settings.v1", JSON.stringify(s)); })()`);
+    await reload();
+    const missing = await sheet("info().latin");
+    check(missing.source === "missing" && missing.family === auto.name, `a stored family this machine lacks falls back to the paired ${auto.name}`, missing);
+    check((await latinRuns()).every((r) => r.family === auto.name), "and the Latin glyphs are drawn in the paired family");
+    await openPanel();
+    const fallback = await faceOf("latinType");
+    check(fallback.name === auto.name && fallback.note === "自動（代替）" && fallback.title.includes("No Such Latin Face"), "the box shows the paired family marked 自動（代替） and names the missing family on hover", fallback);
+    await shot("panel-latin-missing");
+    const reset = await rowCenter(".panel-reset", "デフォルト");
+    await click(reset.x, reset.y);
+    await waitFor(`window.__memoSheet.appearance().type.latin.kind === "auto" && window.__memoSheet.appearance().latinSizing === "modest"`, "デフォルトにする returns 欧文書体 to 自動 and 欧文の大きさ to 控えめ", 4000);
+    await waitFor(`(() => { const f = document.querySelector('.setting[data-id="latinSizing"] .drop-face'); return f.textContent === "控えめ"; })()`, "the 欧文の大きさ box reads 控えめ after the reset");
+    await closeAll("Esc closes the panel after the reset");
+    await reload();
   }
 
   {
