@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { IME_PITCH_OFFSET, sinkPlace } from "../src/sink";
+import { IME_PITCH_OFFSET, IME_WINDOW_PX, sinkPlace } from "../src/sink";
 
 const EM = 18;
 const PITCH = 34.2;
@@ -26,6 +26,20 @@ describe("sinkPlace", () => {
 
   it("stops one column pitch short of the window's right edge in the first column", () => {
     expect(sinkPlace({ x: 1150, y: 120, width: EM, height: 2 }, "tbRl", PITCH, EM, WINDOW)).toEqual({ x: 1200 - PITCH, y: 120 });
+  });
+
+  it("goes to the left of the caret by the window's width and half a pitch when the screen has no room to the right", () => {
+    const at = sinkPlace({ x: 800, y: 120, width: EM, height: 2 }, "tbRl", PITCH, EM, WINDOW, 800 + IME_PITCH_OFFSET * PITCH + IME_WINDOW_PX - 1);
+    expect(at).toEqual({ x: 800 - IME_WINDOW_PX - PITCH / 2, y: 120 });
+  });
+
+  it("stays to the right when the screen has just enough room there", () => {
+    const at = sinkPlace({ x: 800, y: 120, width: EM, height: 2 }, "tbRl", PITCH, EM, WINDOW, 800 + IME_PITCH_OFFSET * PITCH + IME_WINDOW_PX);
+    expect(at).toEqual({ x: 800 + IME_PITCH_OFFSET * PITCH, y: 120 });
+  });
+
+  it("stops at the window's left edge when the place to the left is outside it", () => {
+    expect(sinkPlace({ x: 400, y: 120, width: EM, height: 2 }, "tbRl", PITCH, EM, WINDOW, 500)).toEqual({ x: 300, y: 120 });
   });
 
   it("never moves the sink to the left of the caret when the caret itself is right of the window", () => {

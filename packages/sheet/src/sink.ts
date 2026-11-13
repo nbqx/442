@@ -29,11 +29,20 @@ export interface Sink {
 export const IME_PITCH_OFFSET = 1.5;
 
 /**
+ * The width the candidate window is taken to need, in px. The OS sizes it by its own type, not the
+ * sheet's, and moves it left when it would cross the screen's right edge, which puts it back on the
+ * composing string.
+ */
+export const IME_WINDOW_PX = 300;
+
+/**
  * Where the sink's box goes on the surface for a drawn caret.
  *
- * In tbRl it is IME_PITCH_OFFSET columns to the right at the caret's height. From the caret, or from
- * any column to its left, the window would lie across the composing string, which runs down the
- * caret's column. From the right it covers only text that is already written.
+ * In tbRl it is IME_PITCH_OFFSET columns to the right at the caret's height. From the caret the
+ * window would lie across the composing string, which runs down the caret's column. From the right
+ * it covers only text that is already written. When the screen has less than IME_WINDOW_PX to the
+ * right of that place, the box goes IME_WINDOW_PX and half a pitch to the left of the caret instead,
+ * so the window ends short of the column: `screenRight` is the screen's right edge on the surface.
  *
  * In lrTb it is under the caret, lower by the same blank the vertical placement leaves between the
  * column and the window, which is IME_PITCH_OFFSET pitches less the 1 em of the column itself.
@@ -41,13 +50,16 @@ export const IME_PITCH_OFFSET = 1.5;
  * The box never leaves the last line pitch of `visible`, the part of the surface the window shows: a
  * focused textarea outside the window would make the browser scroll to it.
  */
-export function sinkPlace(caret: Rect, direction: Direction, linePitch: number, em: number, visible: Rect): Point {
+export function sinkPlace(caret: Rect, direction: Direction, linePitch: number, em: number, visible: Rect, screenRight = Infinity): Point {
   if (direction === "lrTb") {
     const limit = Math.max(caret.y, visible.y + visible.height - linePitch);
     return { x: caret.x, y: Math.min(caret.y + IME_PITCH_OFFSET * linePitch - em, limit) };
   }
-  const limit = Math.max(caret.x, visible.x + visible.width - linePitch);
-  return { x: Math.min(caret.x + IME_PITCH_OFFSET * linePitch, limit), y: caret.y };
+  const right = caret.x + IME_PITCH_OFFSET * linePitch;
+  const wanted = screenRight - right < IME_WINDOW_PX ? caret.x - IME_WINDOW_PX - linePitch / 2 : right;
+  const low = Math.min(caret.x, visible.x);
+  const high = Math.max(caret.x, visible.x + visible.width - linePitch);
+  return { x: Math.min(Math.max(wanted, low), high), y: caret.y };
 }
 
 export function createSink(parent: HTMLElement, signal: AbortSignal): Sink {

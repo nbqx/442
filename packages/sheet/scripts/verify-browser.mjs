@@ -342,7 +342,7 @@ try {
     check(tbRlCaret.ok && tbRlCaret.rect.width > tbRlCaret.rect.height, "caretRect() in tbRl is the drawn horizontal caret bar in viewport coordinates", tbRlCaret);
     {
       const rect = await evaluate("sheet.caretRect()");
-      check(start.sink.x > rect.x + EM - 0.01 && start.sink.x - rect.x <= 1.5 * PITCH + 0.01 && near(start.sink.y, rect.y) && near(start.sink.w, EM) && near(start.sink.h, EM), "in vertical writing the hidden textarea is a 1 em box to the right of the caret's column, at most one and a half column pitches from caretRect(), at the same height, so an IME window opens over written text and not over the column being typed", [start.sink, rect]);
+      check(((start.sink.x > rect.x + EM - 0.01 && start.sink.x - rect.x <= 1.5 * PITCH + 0.01) || near(start.sink.x, Math.max(0, rect.x - 300 - PITCH / 2), 1)) && near(start.sink.y, rect.y) && near(start.sink.w, EM) && near(start.sink.h, EM), "in vertical writing the hidden textarea is a 1 em box at the caret's height, to the right of the caret's column by at most one and a half column pitches, or a window's width to its left when the screen has no room on the right, so an IME window does not open over the column being typed", [start.sink, rect]);
       await select(3);
       const before = await state();
       const beforeRect = await evaluate("sheet.caretRect()");

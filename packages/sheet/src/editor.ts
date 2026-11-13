@@ -211,6 +211,30 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
     };
   }
 
+  /** The caret and window of the last drawing, for placing the sink again without drawing. */
+  let sinkAt: { caret: Rect; visible: Rect } | null = null;
+
+  /**
+   * Puts the sink where the IME window should open for the last drawn caret. It reads where the
+   * surface is now, because a host moves a sheet sized to its content without a drawing here, and
+   * the side the window opens on depends on how far the screen's right edge is.
+   */
+  function placeSink(): void {
+    if (sinkAt === null || state.ime.phase !== "idle") return;
+    const { key, em, linePitch } = state.doc.resolved;
+    const view = container.ownerDocument.defaultView;
+    let screenRight = Infinity;
+    if (view !== null) {
+      const screen = view.screen as Screen & { availLeft?: number };
+      const viewportLeft = view.screenX + (view.outerWidth - view.innerWidth) / 2;
+      screenRight = (screen.availLeft ?? 0) + screen.availWidth - viewportLeft - painter.surface.getBoundingClientRect().left;
+    }
+    // A sheet sized to its content is too small to hold the sink clear of the composing string, and
+    // it cannot be scrolled, so the sink there is not kept inside it.
+    const room = fit === "content" ? UNBOUNDED : sinkAt.visible;
+    sink.moveTo(sinkPlace(sinkAt.caret, key.direction, linePitch, em, room, screenRight), em);
+  }
+
   function draw(): void {
     const view = drawing();
     const at = frame();
@@ -218,12 +242,8 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
     drawn = { view, frame: at, origin };
     // The IME anchors its candidate window to the sink, so it stays put until the composition is over.
     if (state.ime.phase === "idle") {
-      const { key, em, linePitch } = state.doc.resolved;
-      // A sheet sized to its content is too small to hold the sink clear of the composing string. It
-      // cannot be scrolled, and its host moves it without a drawing here, so no bound measured now
-      // would hold: the sink there always keeps its full distance from the caret.
-      const room = fit === "content" ? UNBOUNDED : visible;
-      sink.moveTo(sinkPlace(caret, key.direction, linePitch, em, room), em);
+      sinkAt = { caret, visible };
+      placeSink();
     }
     if (quiet) return;
     quiet = true;
@@ -517,6 +537,8 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
   }
 
   sink.on("keydown", (event) => {
+    // Before a key can start a composition: the sheet may have been moved since the last drawing.
+    placeSink();
     if (state.ime.phase !== "idle") return;
     sync();
     const { start, end } = state.snapshot.selection;
