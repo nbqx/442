@@ -156,6 +156,16 @@ A second spike measures the details this rests on: which textarea style causes t
 
 **Line length, from the user.** `maxInlineEm` and `maxColumnEm` are `number | null`: a cap in characters (defaults 40 and 30), or null to fill the window. The menu has one 行の長さ branch that edits the field for the direction in use, with steps from 20 to 50 characters, 窓に合わせる, and a number from 10 to 100. Text shorter than the window is centred across it.
 
+**Settings surface, decided with the user from an interactive prototype.** This replaces the drill-down context menu for typography settings.
+
+- One table of settings is the data. Each entry is either a continuous value (size, line gap, line length) or a pick from a few options (alignment, direction, typeface, kinsoku, punctuation). Two views derive from that table and nothing else lists the settings.
+- The wheel is the pointer view. A right click or Ctrl+click opens a ring of the settings at the pointer, each showing its current value. Choosing a continuous setting turns the ring into a gauge with the value large in the centre, and moving the pointer up and down changes it. Choosing a pick replaces the ring with its options, and pointing at one previews it on the sheet. A click commits, Esc or the centre reverts.
+- The list is the keyboard view, opened with Mod+K. Up and down choose a row, left and right change its value.
+- Tab switches between the two views in place.
+- Values change continuously while adjusting and the sheet is laid out again every frame. The shown value eases toward the target, and it settles on a round value when committed. No number is typed anywhere.
+- The prototype is `scratchpad/asobi.html` in the session directory, built from `asobi.entry.js`. It is throwaway, and the app's implementation follows its behaviour, not its code.
+- Operations (open, save, find, replace and the clipboard commands) still come from the one command tree. Where they sit in the wheel is not decided yet.
+
 **Look, decided with the user from a rendered sample.** These override the palette and grid descriptions above.
 
 - The sheet fills the window. No desk colour, no shadow, no border.
