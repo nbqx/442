@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { actionForKey, type KeyAction, type KeyContext, type KeyInput } from "../src/keys";
+import { actionForKey, isSheetKey, type KeyAction, type KeyContext, type KeyInput } from "../src/keys";
 
 type Modifier = "ctrlKey" | "altKey" | "shiftKey" | "metaKey";
 
@@ -107,5 +107,42 @@ describe("keys the editor leaves to the sink", () => {
   test("a key the IME reports as 229 is not handled, which covers the Enter that commits in WebKit", () => {
     expect(actionForKey({ ...key("Enter"), keyCode: 229 }, MAC_LR)).toEqual({ kind: "native" });
     expect(actionForKey({ ...key("ArrowDown"), keyCode: 229 }, MAC_LR)).toEqual({ kind: "native" });
+  });
+});
+
+describe("isSheetKey", () => {
+  const stroke = (key: string, mods: { ctrl?: boolean; alt?: boolean; shift?: boolean; meta?: boolean } = {}) => ({
+    key,
+    ctrlKey: mods.ctrl === true,
+    altKey: mods.alt === true,
+    shiftKey: mods.shift === true,
+    metaKey: mods.meta === true,
+  });
+
+  test.each([
+    ["mac", stroke("z", { meta: true })],
+    ["mac", stroke("z", { meta: true, shift: true })],
+    ["mac", stroke("a", { meta: true })],
+    ["mac", stroke("n", { ctrl: true })],
+    ["other", stroke("z", { ctrl: true })],
+    ["other", stroke("y", { ctrl: true })],
+    ["other", stroke("a", { ctrl: true, shift: true })],
+    ["other", stroke("n", { ctrl: true })],
+    ["other", stroke("p", { ctrl: true })],
+    ["other", stroke("e", { ctrl: true })],
+    ["other", stroke("ArrowUp", { meta: true })],
+  ] as const)("on %s the sheet owns %o", (platform, keys) => {
+    expect(isSheetKey(keys, platform)).toBe(true);
+  });
+
+  test.each([
+    ["mac", stroke("k", { meta: true })],
+    ["mac", stroke("f", { meta: true })],
+    ["mac", stroke("n", { meta: true })],
+    ["other", stroke("k", { ctrl: true })],
+    ["other", stroke("s", { ctrl: true })],
+    ["other", stroke("a")],
+  ] as const)("on %s the sheet leaves %o to the host or the textarea", (platform, keys) => {
+    expect(isSheetKey(keys, platform)).toBe(false);
   });
 });
