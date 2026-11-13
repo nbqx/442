@@ -1114,16 +1114,48 @@ try {
     check((await sheet("text()")) === tabbed, "text with tabs, as a file brings it, comes back from the sheet unchanged");
 
     await openPanel();
+    const onRow = () => evaluate(`document.querySelector(".setting[data-on='true']")?.dataset.id ?? (document.querySelector(".panel-reset[data-on='true']") ? "reset" : null)`);
+    const inPanel = () => focusIn(".panel");
+    const rowsSeen = [];
+    let stayed = true;
+    for (let i = 0; i < 15; i++) {
+      await press("Tab");
+      stayed = stayed && (await inPanel()) && (await evaluate(panelOpen));
+      rowsSeen.push(await onRow());
+    }
+    console.log(`note  Tab in the settings panel visits ${rowsSeen.join(", ")}`);
+    check(stayed, "with the panel open, 15 Tab presses keep document.activeElement inside the panel and the panel open", rowsSeen);
+    check(rowsSeen[0] === "size" && rowsSeen[12] === "reset" && rowsSeen[13] === "size" && new Set(rowsSeen).size === 13, "Tab moves through every row of the panel, デフォルトにする included, and wraps to the first", rowsSeen);
+    await press("Tab", "shift");
+    check((await onRow()) === "size" && (await inPanel()), "Shift+Tab moves back a row and stays in the panel", await onRow());
+    await press("Tab", "shift");
+    check((await onRow()) === "reset" && (await inPanel()), "Shift+Tab from the first row wraps to デフォルトにする", await onRow());
     const face = await rowCenter('.setting[data-id="type"] .drop-face', "");
     await click(face.x, face.y);
     await waitFor(`document.activeElement === document.querySelector('.setting[data-id="type"] .drop-filter')`, "the typeface list focuses its filter before Tab is pressed");
     await press("Tab");
-    const after = await evaluate("[document.activeElement?.className ?? null, document.activeElement === document.querySelector('.setting[data-id=\"type\"] .drop-filter')]");
-    console.log(`note  Tab in the settings panel moved focus to an element of class ${js(after[0])}`);
-    check(!after[1] && (await sheet("text()")) === tabbed, "Tab in the settings panel keeps the browser's meaning: focus leaves the filter and nothing is typed into the sheet", after);
-    await press("Escape");
+    check((await inPanel()) && (await evaluate(`document.querySelector('.setting[data-id="type"] .drop').dataset.open === 'false'`)) && (await onRow()) === "latinType", "Tab in the open 書体 list closes it and moves to the next row, 欧文書体, still inside the panel", await onRow());
+    check((await sheet("text()")) === tabbed, "no Tab press typed into the sheet", await sheet("text()"));
     await press("Escape");
     await waitFor(allClosed, "Esc closes the panel after Tab");
+    check(await focusOnSink(), "after Esc focus is back on the sheet");
+    await select(0);
+    await typeText("x");
+    check((await sheet("text()")) === `x${tabbed}`, "after Esc typing goes to the sheet again", await sheet("text()"));
+
+    await openMenuAt(450, 200, "the menu opens for Tab");
+    const highlighted = () => evaluate(`[...document.querySelectorAll(".menu-root .menu-row")].findIndex((r) => r.dataset.on === "true")`);
+    const menuRows = [];
+    let inMenu = true;
+    for (let i = 0; i < 10; i++) {
+      await press("Tab");
+      inMenu = inMenu && (await focusIn(".menu-root")) && (await evaluate(menuOpen));
+      menuRows.push(await highlighted());
+    }
+    check(inMenu && menuRows[0] >= 0 && new Set(menuRows).size > 3 && menuRows.some((r, i) => i > 0 && r < menuRows[i - 1]), "with the menu open, Tab moves the highlight down its rows, wraps, and keeps focus in the menu", menuRows);
+    await press("Escape");
+    await waitFor(allClosed, "Esc closes the menu after Tab");
+    check((await sheet("text()")) === `x${tabbed}`, "Tab in the menu typed nothing into the sheet", await sheet("text()"));
   }
 
   {
