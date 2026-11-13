@@ -54,8 +54,9 @@ describe.each(DIRECTIONS)("kinsoku, %s", (direction) => {
 
 describe.each(DIRECTIONS)("kinsoku after Latin set at a scale other than 1, %s", (direction) => {
   describe.each(LATIN_SCALES)("%s", (_name, overrides, latin) => {
-    /** Japanese and Latin in turn, enough of them that the mark falls on each side of the wrap in some case. */
-    const texts = (char: string): string[] => Array.from({ length: 16 }, (_, n) => `${"あa".repeat(n + 2)}${char}いいいいいいいいいいいい`);
+    /** Japanese and Latin in turn after a run of kana, enough of them that the mark falls on each side of the wrap in some case, with 和欧間 or without. */
+    const texts = (char: string): string[] =>
+      Array.from({ length: 16 * 4 }, (_, i) => `${"う".repeat(i % 4)}${"あa".repeat(Math.floor(i / 4) + 2)}${char}いいいいいいいいいいいい`);
 
     test.each(NOT_STARTING)("a line never starts with %s, which it would without kinsoku", (char) => {
       for (const text of texts(char)) {

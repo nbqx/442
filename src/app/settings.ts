@@ -6,6 +6,7 @@ import {
   FONT_CLASSES,
   LATIN_SIZINGS,
   PUNCTUATIONS,
+  WAOU_GAPS,
   isValidFamilyName,
   sameAppearance,
   type Appearance,
@@ -73,6 +74,7 @@ export function parseSettings(raw: unknown): Settings {
       maxColumnEm: parseMeasure(a["maxColumnEm"], d.maxColumnEm ?? 30),
       preferLineLength: typeof a["preferLineLength"] === "boolean" ? a["preferLineLength"] : d.preferLineLength,
       latinSizing: LATIN_SIZINGS.find((x) => x === a["latinSizing"]) ?? d.latinSizing,
+      waou: WAOU_GAPS.find((x) => x === a["waou"]) ?? d.waou,
     },
   };
 }

@@ -32,11 +32,15 @@ function strokeOf(chord: string, isMac: boolean): KeyStroke {
   };
 }
 
+/** Chords a browser acts on before the page sees them, which a page cannot cancel: Mod+N opens a new window. */
+export const BROWSER_RESERVED_CHORDS: readonly string[] = ["Mod+N"];
+
 /**
  * Every chord in the tree that this platform can give the app. A chord the sheet owns on this
- * platform stays with the sheet, and its node is reached through the menu only.
+ * platform stays with the sheet, and a chord the host reserves never reaches the page; the nodes of
+ * both are reached through the menu only, which shows no hint for them.
  */
-export function deriveShortcuts(root: Branch, isMac: boolean): readonly Shortcut[] {
+export function deriveShortcuts(root: Branch, isMac: boolean, reserved: readonly string[]): readonly Shortcut[] {
   const table = new Map<string, Shortcut>();
   const visit = (node: CommandNode): void => {
     if (node.kind === "rule") return;
@@ -50,7 +54,8 @@ export function deriveShortcuts(root: Branch, isMac: boolean): readonly Shortcut
   };
   visit(root);
   const platform = isMac ? "mac" : "other";
-  return [...table.values()].filter((s) => !isSheetKey(strokeOf(s.chord, isMac), platform));
+  const taken = new Set(reserved.map(canonicalChord));
+  return [...table.values()].filter((s) => !taken.has(s.chord) && !isSheetKey(strokeOf(s.chord, isMac), platform));
 }
 
 export interface KeyLike {

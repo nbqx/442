@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Branch, CommandNode, Leaf } from "../src/app/command-types";
 import { range } from "@memo/sheet";
 import { COMMANDS, contextMenu, pressKeepsSelection } from "../src/app/commands";
-import { canonicalChord, chordOf, deriveShortcuts, formatChord } from "../src/app/shortcuts";
+import { BROWSER_RESERVED_CHORDS, canonicalChord, chordOf, deriveShortcuts, formatChord } from "../src/app/shortcuts";
 import { stubApp } from "./helpers";
 
 function leaf(id: string, shortcut?: string): Leaf {
@@ -35,29 +35,40 @@ describe("deriveShortcuts", () => {
     "Mod+-": "size.smaller",
     "Mod+0": "size.reset",
   };
-  const derived = (isMac: boolean) => Object.fromEntries(deriveShortcuts(COMMANDS, isMac).map((s) => [s.chord, s.node.id]));
+  const derived = (isMac: boolean, reserved: readonly string[] = []) => Object.fromEntries(deriveShortcuts(COMMANDS, isMac, reserved).map((s) => [s.chord, s.node.id]));
+  const without = (chord: string) => Object.fromEntries(Object.entries(MAC_CHORDS).filter(([c]) => c !== chord));
 
-  it("derives every chord from the tree on macOS", () => {
+  it("derives every chord from the tree on macOS when the host reserves none, as in the desktop build", () => {
     expect(derived(true)).toEqual(MAC_CHORDS);
   });
 
+  it("drops only Mod+N, which a browser keeps for a new window, from the browser build on either platform", () => {
+    expect(BROWSER_RESERVED_CHORDS).toEqual(["Mod+N"]);
+    expect(derived(true, BROWSER_RESERVED_CHORDS)).toEqual(without("Mod+N"));
+    expect(derived(false, BROWSER_RESERVED_CHORDS)).toEqual(without("Mod+N"));
+  });
+
+  it("matches a reserved chord written in another modifier order", () => {
+    expect(derived(true, ["Shift+Mod+S"])).toEqual(without("Mod+Shift+S"));
+  });
+
   it("leaves Ctrl+N to the sheet's next-line motion off macOS, so 新規 is reached through the menu there", () => {
-    expect(derived(false)).toEqual(Object.fromEntries(Object.entries(MAC_CHORDS).filter(([chord]) => chord !== "Mod+N")));
+    expect(derived(false)).toEqual(without("Mod+N"));
   });
 
   it("throws on a duplicate chord, naming both nodes", () => {
     const tree = branch("root", [leaf("a", "Mod+S"), leaf("b", "Mod+S")]);
-    expect(() => deriveShortcuts(tree, true)).toThrow(/duplicate shortcut Mod\+S: a and b/);
+    expect(() => deriveShortcuts(tree, true, [])).toThrow(/duplicate shortcut Mod\+S: a and b/);
   });
 
   it("treats chords that differ only in modifier order as duplicates", () => {
     const tree = branch("root", [leaf("a", "Mod+Shift+S"), leaf("b", "Shift+Mod+S")]);
-    expect(() => deriveShortcuts(tree, true)).toThrow(/duplicate/);
+    expect(() => deriveShortcuts(tree, true, [])).toThrow(/duplicate/);
   });
 
   it("finds chords inside a branch", () => {
     const tree = branch("root", [branch("file", [leaf("a", "Mod+S")])]);
-    expect(deriveShortcuts(tree, true).map((s) => s.node.id)).toEqual(["a"]);
+    expect(deriveShortcuts(tree, true, []).map((s) => s.node.id)).toEqual(["a"]);
   });
 });
 

@@ -5,6 +5,7 @@ import {
   LATIN_SIZINGS,
   PUNCTUATIONS,
   SIZE_STEPS,
+  WAOU_GAPS,
   type Align,
   type Appearance,
   type Direction,
@@ -13,10 +14,11 @@ import {
   type LatinSizing,
   type Punctuation,
   type TypeChoice,
+  type WaouGap,
 } from "@memo/sheet";
 
-export type { Align, Appearance, Direction, FontClass, LatinChoice, LatinSizing, Punctuation, TypeChoice };
-export { ALIGNS, DIRECTIONS, LATIN_SIZINGS, PUNCTUATIONS };
+export type { Align, Appearance, Direction, FontClass, LatinChoice, LatinSizing, Punctuation, TypeChoice, WaouGap };
+export { ALIGNS, DIRECTIONS, LATIN_SIZINGS, PUNCTUATIONS, WAOU_GAPS };
 
 export const FONT_CLASSES: readonly FontClass[] = ["serif", "sans-serif"];
 
@@ -62,6 +64,7 @@ export function sameAppearance(a: Appearance, b: Appearance): boolean {
     a.maxColumnEm === b.maxColumnEm &&
     a.preferLineLength === b.preferLineLength &&
     a.latinSizing === b.latinSizing &&
+    a.waou === b.waou &&
     sameType(a.type, b.type)
   );
 }

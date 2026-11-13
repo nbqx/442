@@ -1,4 +1,4 @@
-import { ALIGNS, DIRECTIONS, LATIN_SIZINGS, PUNCTUATIONS, measureOf, withMeasure, type Align, type Appearance, type Direction, type LatinSizing, type Punctuation } from "./appearance";
+import { ALIGNS, DIRECTIONS, LATIN_SIZINGS, PUNCTUATIONS, WAOU_GAPS, measureOf, withMeasure, type Align, type Appearance, type Direction, type LatinSizing, type Punctuation, type WaouGap } from "./appearance";
 
 export type ContinuousId = "size" | "linePitch" | "measure";
 
@@ -35,7 +35,7 @@ export interface FontField {
 /** A choice among options. A typeface pick lists the font catalog's families after its own options, once the catalog is loaded. */
 export interface PickSetting {
   readonly kind: "pick";
-  readonly id: "align" | "direction" | "type" | "latinType" | "latinSizing" | "kinsoku" | "punctuation";
+  readonly id: "align" | "direction" | "type" | "latinType" | "latinSizing" | "waou" | "kinsoku" | "punctuation";
   readonly label: string;
   readonly options: readonly PickOption[];
   readonly fonts: FontField | null;
@@ -112,6 +112,7 @@ const ALIGN_LABELS: Readonly<Record<Align, string>> = { justify: "両端揃え",
 const DIRECTION_LABELS: Readonly<Record<Direction, string>> = { lrTb: "横書き", tbRl: "縦書き" };
 const PUNCTUATION_LABELS: Readonly<Record<Punctuation, string>> = { contextual: "連続するときのみ", full: "なし", half: "すべて" };
 const LATIN_SIZING_LABELS: Readonly<Record<LatinSizing, string>> = { modest: "控えめ", match: "高さをそろえる" };
+const WAOU_LABELS: Readonly<Record<WaouGap, string>> = { none: "なし", eighth: "八分", quarter: "四分" };
 export const KINSOKU_VALUES: readonly boolean[] = [true, false];
 
 const JAPANESE_FONTS: FontField = {
@@ -143,11 +144,12 @@ export const SETTINGS: readonly Setting[] = [
     read: (a) => a.preferLineLength,
     write: (a, preferLineLength) => ({ ...a, preferLineLength }),
   },
-  { kind: "pick", id: "align", label: "揃え", options: options(ALIGNS, ALIGN_LABELS, (a) => a.align, (a, align) => ({ ...a, align })), fonts: null },
   { kind: "pick", id: "direction", label: "組方向", options: options(DIRECTIONS, DIRECTION_LABELS, (a) => a.direction, (a, direction) => ({ ...a, direction })), fonts: null },
+  { kind: "pick", id: "align", label: "揃え", options: options(ALIGNS, ALIGN_LABELS, (a) => a.align, (a, align) => ({ ...a, align })), fonts: null },
   { kind: "pick", id: "type", label: "書体", options: [], fonts: JAPANESE_FONTS },
   { kind: "pick", id: "latinType", label: "欧文書体", options: [AUTO_LATIN], fonts: LATIN_FONTS },
   { kind: "pick", id: "latinSizing", label: "欧文の大きさ", options: options(LATIN_SIZINGS, LATIN_SIZING_LABELS, (a) => a.latinSizing, (a, latinSizing) => ({ ...a, latinSizing })), fonts: null },
+  { kind: "pick", id: "waou", label: "和欧間", options: options(WAOU_GAPS, WAOU_LABELS, (a) => a.waou, (a, waou) => ({ ...a, waou })), fonts: null },
   { kind: "pick", id: "kinsoku", label: "禁則", options: options(KINSOKU_VALUES, { true: "する", false: "しない" }, (a) => a.kinsoku, (a, kinsoku) => ({ ...a, kinsoku })), fonts: null },
   { kind: "pick", id: "punctuation", label: "約物の詰め", options: options(PUNCTUATIONS, PUNCTUATION_LABELS, (a) => a.punctuation, (a, punctuation) => ({ ...a, punctuation })), fonts: null },
 ];

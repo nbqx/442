@@ -1,10 +1,11 @@
-import { layoutText, type Rect, type StoneContext } from "@non-standardworld/stone-engine.js";
+import type { Rect, StoneContext } from "@non-standardworld/stone-engine.js";
 import { describe, expect, test } from "vitest";
 import { DEFAULT_APPEARANCE } from "../src/appearance";
 import { LayoutStore, lineOriginOf, type DocLayout } from "../src/layout-store";
 import { OWN_LATIN } from "../src/latin";
 import { resolveLayout } from "../src/resolve-layout";
 import { withTabWidth } from "../src/tab";
+import { typeset } from "../src/typeset";
 import { COMPOSITIONS, DIRECTIONS, LATIN_SCALES, place, real } from "./fixtures";
 
 const LONG =
@@ -23,13 +24,14 @@ const TEXTS: readonly (readonly [string, string])[] = [
   ["a paragraph of kinsoku pressure", "「これは、」「テスト」。。。、、、「「（（".repeat(4)],
   ["a line separator inside a paragraph", "あい\u2028うえ\u2028\nお"],
   ["tabs inside, at the start, in a row and at a wrap", "あ\tい\t\tabc\tdef\n\t字下げ\n" + "あいうえおかきくけ\t\tこ" + "\t".repeat(9) + "さ"],
+  ["和欧間 at wraps, after kana and after Latin", `${"あ".repeat(10)}abcdef漢字\naaaaaaaaa aaaaaaaaaaa漢字\n${"東京Tokyoで2024年にAPIを公開した。".repeat(4)}`],
   ["trailing spaces at a wrap", "あいうえおかきくけこ   さしすせそ   \nabc def ghi jkl mno pqr stu"],
 ];
 
 function wholeText(text: string, doc: DocLayout): StoneContext {
   const { key } = doc.resolved;
   const size = key.direction === "lrTb" ? { width: key.lineLength } : { height: key.lineLength };
-  return layoutText(text, key.options, withTabWidth(real), size);
+  return typeset(text, key.options, withTabWidth(real), size, key.waouEm);
 }
 
 /** A rect of a paragraph's own layout, moved to where the whole-text layout has that paragraph. */

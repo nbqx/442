@@ -4,8 +4,9 @@ import { COMMANDS, SETTINGS_COMMAND, contextMenu } from "./app/commands";
 import type { AppContext } from "./app/command-types";
 import { fadingDirection } from "./app/direction-fade";
 import { createDocumentSession } from "./app/document";
+import { typesetMenus } from "./app/menu-type";
 import { loadSettings, settingsStore, type SettingsStorage } from "./app/settings";
-import { deriveShortcuts, installShortcuts } from "./app/shortcuts";
+import { BROWSER_RESERVED_CHORDS, deriveShortcuts, installShortcuts } from "./app/shortcuts";
 import type { Point } from "./app/surface/dom";
 import { createSurface, type SurfaceControl } from "./app/surface/surface";
 import { createDraftKeeper, restoreDraft } from "./draft/draft";
@@ -42,7 +43,7 @@ const sheet = mount(container, { text: "", appearance: initial.appearance });
 if (new URLSearchParams(location.search).has("verify")) window.__memoSheet = sheet;
 
 const host = createHost();
-const settings = settingsStore(initial, fadingDirection(sheet, container), storage);
+const settings = settingsStore(initial, fadingDirection(typesetMenus(sheet, document.documentElement.style), container), storage);
 const drafts = createDraftKeeper();
 const isMac = /Mac/.test(navigator.platform);
 
@@ -58,7 +59,7 @@ const nearCaret = (): Point => {
   return { x: caret.x, y: caret.y + caret.height + CARET_GAP };
 };
 
-const shortcuts = deriveShortcuts(COMMANDS, isMac);
+const shortcuts = deriveShortcuts(COMMANDS, isMac, __MEMO_TAURI__ ? [] : BROWSER_RESERVED_CHORDS);
 const surfaceRef: { current: SurfaceControl | null } = { current: null };
 const app: AppContext = { sheet, host, settings, doc, ui: { openSettings: () => surfaceRef.current?.openSettings() } };
 const surface = createSurface({

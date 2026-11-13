@@ -1,10 +1,11 @@
 export type { Direction } from "@non-standardworld/stone-engine.js";
-export { ALIGNS, DEFAULT_APPEARANCE, DIRECTIONS, LATIN_SIZINGS, MIN_EFFECTIVE_SIZE, PUNCTUATIONS, SIZE_STEPS } from "./appearance";
+export { ALIGNS, DEFAULT_APPEARANCE, DIRECTIONS, LATIN_SIZINGS, MIN_EFFECTIVE_SIZE, PUNCTUATIONS, SIZE_STEPS, WAOU_GAPS } from "./appearance";
 export { DEFAULT_INK, INK_PROPERTY } from "./style";
-export type { Align, Appearance, FontClass, LatinChoice, LatinSizing, Punctuation, TypeChoice } from "./appearance";
+export type { Align, Appearance, FontClass, LatinChoice, LatinSizing, Punctuation, TypeChoice, WaouGap } from "./appearance";
 export { LATIN_CANDIDATES, autoLatin, latinClassOf, pairLatin } from "./latin";
 export type { AutoPairing, FaceProbe, GlyphHeights, LatinClass, LatinPairing, LatinSource, ScoredCandidate } from "./latin";
 export { canvasFaceProbe } from "./canvas-probe";
+export { japaneseFamily } from "./families";
 export { isSheetKey } from "./keys";
 export type { Platform } from "./keys";
 export type { KeyStroke } from "./motion-keys";

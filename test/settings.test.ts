@@ -61,6 +61,12 @@ describe("parseSettings", () => {
     expect(parseSettings({ appearance: { latinSizing: "huge" } }).appearance.latinSizing).toBe("modest");
   });
 
+  it("keeps a known 和欧間 and defaults anything else to 四分", () => {
+    expect(parseSettings({ appearance: { waou: "eighth" } }).appearance.waou).toBe("eighth");
+    expect(parseSettings({ appearance: { waou: "none" } }).appearance.waou).toBe("none");
+    for (const waou of ["half", 0.25, null, undefined]) expect(parseSettings({ appearance: { waou } }).appearance.waou).toBe("quarter");
+  });
+
   it("keeps a plain family name", () => {
     const a = parseSettings({ appearance: { type: { japanese: "Hiragino Mincho ProN", latin: { kind: "auto" } } } }).appearance;
     expect(a.type.japanese).toBe("Hiragino Mincho ProN");

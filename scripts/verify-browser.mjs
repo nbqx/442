@@ -544,7 +544,17 @@ try {
     await closeAll("Esc closes the menu after cancelling");
 
     await press("n", "meta");
-    await waitFor(`${subOpen} && document.querySelector('.menu-sub .menu-row .menu-label').textContent === '破棄して新規'`, "Mod+N over unsaved text asks too, in the ファイル menu near the caret");
+    await frames(3);
+    check((await evaluate(allClosed)) && (await sheet("text()")).includes("未保存"), "in the browser build Mod+N, which the browser keeps for a new window, is not registered: no menu opens and the text stays", await sheet("text()"));
+    await openMenuAt(300, 160, "the menu opens again to reach 新規");
+    const fileAgain = await rowCenter(".menu-root .menu-row", "ファイル");
+    await moveTo(fileAgain.x, fileAgain.y);
+    await waitFor(subOpen, "the ファイル menu opens again");
+    const hints = await evaluate(`[...document.querySelectorAll(".menu-sub .menu-row")].map((r) => [r.querySelector(".menu-label")?.textContent, r.querySelector(".menu-key")?.textContent ?? ""])`);
+    check(hints.find(([l]) => l === "新規")?.[1] === "" && hints.filter(([l]) => l !== "新規").every(([, k]) => k.length > 0), "in the browser build the 新規 row shows no shortcut hint and the other ファイル rows still show theirs", hints);
+    const freshAgain = await rowCenter(".menu-sub .menu-row", "新規");
+    await click(freshAgain.x, freshAgain.y);
+    await waitFor(`document.querySelector('.menu-sub .menu-row .menu-label').textContent === '破棄して新規'`, "新規 from the menu asks again");
     const discard = await rowCenter(".menu-sub .menu-row", "破棄して新規");
     await click(discard.x, discard.y);
     await waitFor("window.__memoSheet.text() === '' && document.title === '無題'", "破棄して新規 discards the text and starts an untitled sheet");
@@ -558,9 +568,9 @@ try {
     await openPanel();
     const [panel, ...rows] = [await box(".panel"), ...(await evaluate(`[...document.querySelectorAll(".setting")].map((r) => { const b = r.getBoundingClientRect(); return { top: b.top, bottom: b.bottom }; })`))];
     check(Math.abs(panel.x - 450) <= 1 && Math.abs(panel.y - 200) <= 1, "the panel opens where the menu stood", panel);
-    check(rows.length === 11 && rows.every((r, i) => i === 0 || r.top >= rows[i - 1].bottom - 3.5), "the panel's eleven rows are stacked, each below the one before", rows);
+    check(rows.length === 12 && rows.every((r, i) => i === 0 || r.top >= rows[i - 1].bottom - 3.5), "the panel's twelve rows are stacked, each below the one before", rows);
     const names = await evaluate(`[...document.querySelectorAll(".setting")].map((r) => r.querySelector(".setting-name")?.textContent || r.textContent)`);
-    check(js(names) === js(["文字サイズ", "行送り", "行の文字数", "行の文字数を優先", "揃え", "組方向", "書体", "欧文書体", "欧文の大きさ", "禁則", "約物の詰め"]), "the panel lists the settings in the table's order", names);
+    check(js(names) === js(["文字サイズ", "行送り", "行の文字数", "行の文字数を優先", "組方向", "揃え", "書体", "欧文書体", "欧文の大きさ", "和欧間", "禁則", "約物の詰め"]), "the panel lists the settings in the table's order", names);
     const values = await evaluate(`[...document.querySelectorAll(".setting-value")].map((v) => v.textContent)`);
     check(js(values) === js(["18px", "1.90字", "40字"]), "continuous values show their number with the unit, 行送り at 1.90字", values);
     const lines = await evaluate(`(() => { const ys = [...new Set([...document.querySelectorAll(".mms-para")][0].querySelectorAll("tspan[data-run]").values().map((t) => Number(t.getAttribute("y"))))]; return ys.slice(0, 2); })()`);
@@ -781,6 +791,67 @@ try {
   }
 
   {
+    const WAOU = "漢A字、a字 a";
+    await sheet(`setText(${js(WAOU)})`);
+    await frames(3);
+    const lefts = () => evaluate(`[...document.querySelectorAll(".mms-para tspan[data-run]")].map((t) => t.getBoundingClientRect().left)`);
+    check((await appearance()).waou === "quarter", "the appearance carries 和欧間 四分 out of the box", await appearance());
+    const quarter = await lefts();
+    await openPanel();
+    check((await faceOf("waou")).name === "四分", "the 和欧間 box reads 四分 out of the box");
+    await pick("waou", "なし");
+    await frames(3);
+    const none = await lefts();
+    await pick("waou", "八分");
+    await frames(3);
+    const eighth = await lefts();
+    await closeAll("Esc closes the panel after choosing 八分");
+    const size = (await appearance()).size;
+    const added = (lefts) => lefts.map((x, i) => Number((x - none[i]).toFixed(2)));
+    const expected = (gap) => [0, 1, 2, 2, 2, 3, 3, 3].map((n) => Number((n * gap).toFixed(2)));
+    check(none.length === 8 && js(added(quarter)) === js(expected(size / 4)), `四分 moves each glyph by a quarter of ${size} px per kanji-Latin boundary before it, and none after 、 or around the typed space`, { none, quarter: added(quarter) });
+    check(js(added(eighth)) === js(expected(size / 8)), `八分 moves each glyph by an eighth of ${size} px per boundary`, added(eighth));
+    check(quarter[1] - quarter[0] - (none[1] - none[0]) === size / 4 && quarter[4] - quarter[3] === none[4] - none[3] && quarter[6] - quarter[5] === none[6] - none[5], "the distance from 漢 to A grows by a quarter em, and neither a after 、 nor the typed space before a moves apart", [quarter.slice(0, 2), none.slice(0, 2)]);
+    await reload();
+    check((await appearance()).waou === "eighth" && (await stored())?.waou === "eighth", "八分 survives a reload", [await appearance(), await stored()]);
+    await sheet(`setText(${js(WAOU)})`);
+    await frames(3);
+    check(js(added(await lefts())) === js(expected(size / 8)), "after the reload the sheet is laid out with 八分", added(await lefts()));
+    await openPanel();
+    await pick("waou", "四分");
+    await closeAll("Esc closes the panel after returning to 四分");
+  }
+
+  {
+    await sheet(`setText(${js("東京Tokyoで2024年にAPIを公開した。macOSとWindowsで動く。")})`);
+    const before = await appearance();
+    const GLYPHS = `[...document.querySelectorAll(".mms-para tspan[data-run]")].map((t) => {
+      const r = t.getBoundingClientRect();
+      const p = t.ownerSVGElement.createSVGPoint();
+      p.x = Number(t.getAttribute("x"));
+      p.y = Number(t.getAttribute("y"));
+      return { text: t.textContent, rotated: t.getAttribute("rotate") === "90", left: r.left, originX: p.matrixTransform(t.ownerSVGElement.getScreenCTM()).x };
+    })`;
+    const offsets = [];
+    for (const latin of [{ kind: "auto" }, { kind: "family", family: "Georgia" }, { kind: "family", family: "Helvetica Neue" }]) {
+      for (const latinSizing of ["modest", "match"]) {
+        await sheet(`setAppearance(${js({ ...before, direction: "tbRl", size: 28, latinSizing, type: { ...before.type, latin } })})`);
+        await frames(3);
+        const glyphs = await evaluate(GLYPHS);
+        const lefts = glyphs.filter((g) => !g.rotated && /[\u3040-\u30ff\u4e00-\u9fff]/.test(g.text)).map((g) => g.left);
+        const rotated = glyphs.filter((g) => g.rotated);
+        const columnLeft = (g) => Math.max(...lefts.filter((l) => l <= g.originX + 1));
+        const em = rotated.map((g) => (g.originX - columnLeft(g)) / 28);
+        offsets.push({ latin: (await sheet("info().latin")).family, latinSizing, em: [Math.min(...em), Math.max(...em)] });
+      }
+    }
+    console.log(`note  rotated Latin baselines from the column's left edge, in em: ${offsets.map((o) => `${o.latin} ${o.latinSizing} ${o.em.map((e) => e.toFixed(4)).join("..")}`).join("; ")}`);
+    check(offsets.length === 6 && new Set(offsets.map((o) => o.latin)).size === 3 && offsets.every((o) => Math.abs(o.em[0] - 0.12) * 28 < 0.5 && Math.abs(o.em[1] - 0.12) * 28 < 0.5), "in vertical writing every rotated Latin baseline is 0.12 em of 28 px from its column's left edge, for three Latin faces under both size policies", offsets);
+    await sheet(`setAppearance(${js(before)})`);
+    await frames(2);
+  }
+
+  {
     await sheet(`setText(${js(SAMPLE)})`);
     const horizontal = await layout();
     const lrTb = await caretStep();
@@ -892,7 +963,7 @@ try {
     await shot("panel-keyboard");
     await press("ArrowLeft");
     await waitFor(`window.__memoSheet.appearance().linePitch === ${gap}`, "ArrowLeft narrows it back");
-    for (let i = 0; i < 3; i++) await press("ArrowDown");
+    for (let i = 0; i < 4; i++) await press("ArrowDown");
     await press("Enter");
     await waitFor(`document.querySelector('.setting[data-id="align"] .drop').dataset.open === 'true'`, "Enter on 揃え opens its list");
     await press("ArrowDown");
@@ -1053,16 +1124,97 @@ try {
     check((await sheet("text()")) === tabbed, "text with tabs, as a file brings it, comes back from the sheet unchanged");
 
     await openPanel();
+    const onRow = () => evaluate(`document.querySelector(".setting[data-on='true']")?.dataset.id ?? (document.querySelector(".panel-reset[data-on='true']") ? "reset" : null)`);
+    const inPanel = () => focusIn(".panel");
+    const rowsSeen = [];
+    let stayed = true;
+    for (let i = 0; i < 15; i++) {
+      await press("Tab");
+      stayed = stayed && (await inPanel()) && (await evaluate(panelOpen));
+      rowsSeen.push(await onRow());
+    }
+    console.log(`note  Tab in the settings panel visits ${rowsSeen.join(", ")}`);
+    check(stayed, "with the panel open, 15 Tab presses keep document.activeElement inside the panel and the panel open", rowsSeen);
+    check(rowsSeen[0] === "size" && rowsSeen[12] === "reset" && rowsSeen[13] === "size" && new Set(rowsSeen).size === 13, "Tab moves through every row of the panel, デフォルトにする included, and wraps to the first", rowsSeen);
+    await press("Tab", "shift");
+    check((await onRow()) === "size" && (await inPanel()), "Shift+Tab moves back a row and stays in the panel", await onRow());
+    await press("Tab", "shift");
+    check((await onRow()) === "reset" && (await inPanel()), "Shift+Tab from the first row wraps to デフォルトにする", await onRow());
     const face = await rowCenter('.setting[data-id="type"] .drop-face', "");
     await click(face.x, face.y);
     await waitFor(`document.activeElement === document.querySelector('.setting[data-id="type"] .drop-filter')`, "the typeface list focuses its filter before Tab is pressed");
     await press("Tab");
-    const after = await evaluate("[document.activeElement?.className ?? null, document.activeElement === document.querySelector('.setting[data-id=\"type\"] .drop-filter')]");
-    console.log(`note  Tab in the settings panel moved focus to an element of class ${js(after[0])}`);
-    check(!after[1] && (await sheet("text()")) === tabbed, "Tab in the settings panel keeps the browser's meaning: focus leaves the filter and nothing is typed into the sheet", after);
-    await press("Escape");
+    check((await inPanel()) && (await evaluate(`document.querySelector('.setting[data-id="type"] .drop').dataset.open === 'false'`)) && (await onRow()) === "latinType", "Tab in the open 書体 list closes it and moves to the next row, 欧文書体, still inside the panel", await onRow());
+    check((await sheet("text()")) === tabbed, "no Tab press typed into the sheet", await sheet("text()"));
     await press("Escape");
     await waitFor(allClosed, "Esc closes the panel after Tab");
+    check(await focusOnSink(), "after Esc focus is back on the sheet");
+    await select(0);
+    await typeText("x");
+    check((await sheet("text()")) === `x${tabbed}`, "after Esc typing goes to the sheet again", await sheet("text()"));
+
+    await openMenuAt(450, 200, "the menu opens for Tab");
+    const highlighted = () => evaluate(`[...document.querySelectorAll(".menu-root .menu-row")].findIndex((r) => r.dataset.on === "true")`);
+    const menuRows = [];
+    let inMenu = true;
+    for (let i = 0; i < 10; i++) {
+      await press("Tab");
+      inMenu = inMenu && (await focusIn(".menu-root")) && (await evaluate(menuOpen));
+      menuRows.push(await highlighted());
+    }
+    check(inMenu && menuRows[0] >= 0 && new Set(menuRows).size > 3 && menuRows.some((r, i) => i > 0 && r < menuRows[i - 1]), "with the menu open, Tab moves the highlight down its rows, wraps, and keeps focus in the menu", menuRows);
+    await press("Escape");
+    await waitFor(allClosed, "Esc closes the menu after Tab");
+    check((await sheet("text()")) === `x${tabbed}`, "Tab in the menu typed nothing into the sheet", await sheet("text()"));
+  }
+
+  {
+    const lead = (family) => /^"([^"]+)"/.exec(family)?.[1] ?? family.split(",")[0].trim();
+    const menuFamilies = () => evaluate(`(() => {
+      const f = (s) => { const el = document.querySelector(s); return el === null ? null : getComputedStyle(el).fontFamily; };
+      return { row: f(".menu-root .menu-row"), value: f(".setting-value"), face: f('.setting[data-id="type"] .drop-face'), option: f('.setting[data-id="type"] .drop-option'), prompt: f(".prompt-field") };
+    })()`);
+    const truncated = () => evaluate(`[...document.querySelectorAll(".setting-value, .drop-face")].filter((el) => el.scrollWidth > el.clientWidth + 0.5).map((el) => el.closest(".setting")?.dataset.id + " " + el.textContent)`);
+    await sheet(`setText(${js(MIXED)})`);
+    await openMenuAt(450, 200, "the menu opens to read its typeface");
+    const japanese = (await appearance()).type.japanese;
+    const inMenu = await menuFamilies();
+    check(lead(inMenu.row) === japanese, `a context menu row is set in the sheet's Japanese family, ${japanese}`, inMenu.row);
+    check(inMenu.row.includes("Noto Serif CJK JP") && !inMenu.row.includes("Palatino"), "the menu uses the sheet's fallback chain for that family, not the paired Latin face", inMenu.row);
+    await press("Escape");
+    await waitFor(allClosed, "Esc closes the menu");
+    await openPanel();
+    const inPanel = await menuFamilies();
+    check(lead(inPanel.value) === japanese && lead(inPanel.face) === japanese, "a panel value and a dropdown box are set in the sheet's Japanese family", inPanel);
+    check((await truncated()).length === 0, "no value or box in the panel is cut off in the editor's Mincho", await truncated());
+    await shot("panel-mincho");
+    const face = await rowCenter('.setting[data-id="type"] .drop-face', "");
+    await click(face.x, face.y);
+    await waitFor(`document.activeElement === document.querySelector('.setting[data-id="type"] .drop-filter')`, "the typeface list opens");
+    await typeText("Kaku");
+    await waitFor(`[...document.querySelectorAll('.setting[data-id="type"] .drop-option')].some((o) => o.textContent === "Hiragino Kaku Gothic ProN")`, "the filter offers Hiragino Kaku Gothic ProN");
+    const option = await rowCenter('.setting[data-id="type"] .drop-option', "Hiragino Kaku Gothic ProN");
+    await moveTo(option.x, option.y);
+    await waitFor(`window.__memoSheet.appearance().type.japanese === "Hiragino Kaku Gothic ProN"`, "pointing at Hiragino Kaku Gothic ProN previews it on the sheet");
+    const previewed = await menuFamilies();
+    check(lead(previewed.value) === "Hiragino Kaku Gothic ProN" && lead(previewed.option) === "Hiragino Kaku Gothic ProN", "the panel follows the previewed typeface with the sheet, and the list's rows stay in the panel's one typeface", previewed);
+    await press("Escape");
+    await waitFor(allClosed, "Esc closes the list and the panel and drops the preview");
+    check(lead((await menuFamilies()).value ?? "") === japanese || lead(await evaluate("getComputedStyle(document.querySelector('.setting-value')).fontFamily")) === japanese, "after Esc the panel is back in the committed family", await menuFamilies());
+    const singles = await evaluate(`["Toppan Bunkyu Mincho", "Shippori Mincho", "BIZ UDMincho", "Klee"].filter((f) => document.fonts.check('12px "' + f + '"') && (() => { const c = document.createElement("canvas").getContext("2d"); const w = (font) => { c.font = font; return c.measureText("永和Hamburg").width; }; return Math.abs(w('12px "' + f + '", monospace') - w("12px monospace")) > 0.5; })())`);
+    console.log(`note  installed families tried for a single weight: ${singles.join(", ") || "none"}`);
+    if (singles.length > 0) {
+      const single = singles[0];
+      await openPanel();
+      await chooseFamily("type", single.split(" ")[0], single);
+      await frames(3);
+      check(lead((await menuFamilies()).value) === single, `choosing ${single} sets the panel in it`, await menuFamilies());
+      check((await truncated()).length === 0, `no value or box in the panel is cut off in ${single}`, await truncated());
+      await shot("panel-single-weight");
+      await chooseFamily("type", "Mincho", "Hiragino Mincho ProN");
+      await press("Escape");
+      await waitFor(allClosed, "Esc closes the panel after the single-weight family");
+    }
   }
 
   {

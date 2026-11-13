@@ -367,17 +367,22 @@ export function createSurface(deps: SurfaceDeps): SurfaceControl {
     activate(node, "keys");
   }
 
+  /** Moves the highlight to the next enabled row of the menu the keys are in, wrapping at the ends. */
+  function moveInMenu(delta: 1 | -1): void {
+    if (state.kind !== "menu") return;
+    const s = state;
+    if (s.keys === "sub" && s.sub !== null) setMenu({ sub: { ...s.sub, highlighted: step(subItems(s.sub), s.sub.highlighted, delta) } });
+    else setMenu({ highlighted: step(s.rows.map(itemOf), s.highlighted, delta), sub: null });
+  }
+
   function menuKey(e: KeyboardEvent): void {
     if (state.kind !== "menu") return;
     const s = state;
     const inSub = s.keys === "sub" && s.sub !== null;
-    const items = inSub && s.sub !== null ? subItems(s.sub) : s.rows.map(itemOf);
     const current = inSub ? (s.sub?.highlighted ?? null) : s.highlighted;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
-      const next = step(items, current, e.key === "ArrowDown" ? 1 : -1);
-      if (inSub && s.sub !== null) setMenu({ sub: { ...s.sub, highlighted: next } });
-      else setMenu({ highlighted: next, sub: null });
+      moveInMenu(e.key === "ArrowDown" ? 1 : -1);
     } else if (e.key === "ArrowRight" && !inSub) {
       e.preventDefault();
       const node = current === null ? undefined : s.rows[current];
@@ -603,6 +608,26 @@ export function createSurface(deps: SurfaceDeps): SurfaceControl {
     }
   }
 
+  /** Moves the keys to the next row of the panel, デフォルトにする included, wrapping at the ends. An open list closes and the keys move on from its row. */
+  function moveInPanel(delta: 1 | -1): void {
+    if (state.kind !== "panel") return;
+    const rows = SETTINGS.length + 1;
+    const from = state.drop?.row ?? state.row ?? (delta === 1 ? -1 : rows);
+    if (state.drop !== null) {
+      settings.revert();
+      panel.el.focus({ preventScroll: true });
+    }
+    setPanel({ drop: null, row: (from + delta + rows) % rows });
+  }
+
+  /** Moves focus to the next field of the prompt, wrapping at the ends. */
+  function moveInPrompt(delta: 1 | -1): void {
+    const fields = [...promptFields.querySelectorAll("input")];
+    if (fields.length === 0) return;
+    const at = fields.findIndex((f) => f === document.activeElement);
+    fields[(at + delta + fields.length) % fields.length]?.focus({ preventScroll: true });
+  }
+
   function panelKey(e: KeyboardEvent): void {
     if (state.kind !== "panel") return;
     const s = state;
@@ -622,9 +647,7 @@ export function createSurface(deps: SurfaceDeps): SurfaceControl {
     }
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
-      const rows = SETTINGS.length + 1;
-      const from = s.row ?? (e.key === "ArrowDown" ? -1 : rows);
-      setPanel({ row: (from + (e.key === "ArrowDown" ? 1 : -1) + rows) % rows });
+      moveInPanel(e.key === "ArrowDown" ? 1 : -1);
     } else if (s.row === null) {
       return;
     } else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
@@ -700,6 +723,15 @@ export function createSurface(deps: SurfaceDeps): SurfaceControl {
         e.preventDefault();
         e.stopPropagation();
         close("cancel");
+        return;
+      }
+      if (e.key === "Tab") {
+        // The browser would move focus out of the surface to the sheet's textarea, which is next in tab order, and leave the surface open.
+        e.preventDefault();
+        const delta = e.shiftKey ? -1 : 1;
+        if (state.kind === "menu") moveInMenu(delta);
+        else if (state.kind === "panel") moveInPanel(delta);
+        else if (state.kind === "prompt") moveInPrompt(delta);
         return;
       }
       if (state.kind === "menu") menuKey(e);

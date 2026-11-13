@@ -318,7 +318,7 @@ describe.each(PUNCTUATION_AND_KINSOKU)("geometry with %s", (_name, overrides) =>
 describe.each(DIRECTIONS)("Latin set at a scale other than 1, %s", (direction) => {
   describe.each(LATIN_SCALES)("%s", (_name, overrides, latin) => {
     const text = "あab cdい";
-    const doc = placeWith(text, direction, { align: "start", ...overrides }, latin);
+    const doc = placeWith(text, direction, { align: "start", waou: "none", ...overrides }, latin);
     const runs = doc.paragraphs[0]?.layout.ctx.runs ?? [];
     const along = (frame: { x: number; y: number; width: number; height: number }): { start: number; size: number } =>
       direction === "lrTb" ? { start: frame.x, size: frame.width } : { start: frame.y, size: frame.height };
