@@ -1,5 +1,5 @@
 import type { DocText, FileRef, Host } from "../host/types";
-import type { SheetHandle } from "@memo/sheet";
+import type { TextSource } from "./workspace";
 
 export interface DocumentSession {
   newDoc(): void;
@@ -23,7 +23,8 @@ interface OpenState {
   savedText: string;
 }
 
-export function createDocumentSession(sheet: SheetHandle, host: Host, onState: () => void): DocumentSession {
+/** `sheet` holds the file's text: the workspace, which writes it from the text and the notes in a mode that shows notes. */
+export function createDocumentSession(sheet: TextSource, host: Host, onState: () => void): DocumentSession {
   const state: OpenState = { ref: null, eol: "\n", encoding: "utf-8", savedText: "" };
   const snapshot = (): DocText => ({ text: sheet.text(), eol: state.eol, encoding: state.encoding === "shift_jis" ? "utf-8" : state.encoding });
   const afterSave = (ref: FileRef | null, doc: DocText): void => {
@@ -48,8 +49,9 @@ export function createDocumentSession(sheet: SheetHandle, host: Host, onState: (
       state.ref = opened.ref;
       state.eol = opened.doc.eol;
       state.encoding = opened.doc.encoding;
-      state.savedText = opened.doc.text;
       sheet.setText(opened.doc.text);
+      // A mode that shows notes writes the file in its own form. That form is what counts as saved, so opening a file marks nothing unsaved.
+      state.savedText = sheet.text();
       onState();
     },
     async save() {

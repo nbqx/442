@@ -1,5 +1,7 @@
 import { range } from "@memo/sheet";
-import { DEFAULT_APPEARANCE, type Appearance } from "../src/app/appearance";
+import { DEFAULT_APPEARANCE as APP_DEFAULT, type Appearance as AppAppearance } from "../src/app/appearance";
+import type { AppearanceTarget } from "../src/app/mode-fade";
+import { DEFAULT_APPEARANCE, type Appearance } from "@memo/sheet";
 import type { AppContext } from "../src/app/command-types";
 import type { DocumentSession } from "../src/app/document";
 import { loadSettings, settingsStore, type SettingsStorage } from "../src/app/settings";
@@ -31,6 +33,9 @@ export function stubSheet(initialText = ""): StubSheet {
     caretRect: () => ({ x: 0, y: 0, width: 1, height: 18 }),
     offsetAt: () => range(0, 0).start,
     setHighlights: () => undefined,
+    setMarks: () => undefined,
+    rangeRects: () => [],
+    scrollBy: () => undefined,
     appearance: () => appearance,
     setAppearance(a) {
       appearance = a;
@@ -39,10 +44,30 @@ export function stubSheet(initialText = ""): StubSheet {
     undo: () => false,
     redo: () => false,
     suspend: () => ({ start: range(0, 0).start, end: range(0, 0).end, resume: () => undefined }),
-    info: () => ({ canUndo: false, canRedo: false, composing: false, effectiveSize: appearance.size, charsPerLine: 40, reduced: { size: false, chars: false }, latin: { family: null, scale: 0.9, source: "auto" } }),
+    info: () => ({ canUndo: false, canRedo: false, composing: false, effectiveSize: appearance.size, charsPerLine: 40, reduced: { size: false, chars: false }, latin: { family: null, scale: 0.9, source: "auto" }, margin: 36, blockExtent: 0 }),
     onChange: () => () => undefined,
+    onEdit: () => () => undefined,
+    onPaint: () => () => undefined,
     focus: () => undefined,
     destroy: () => undefined,
+  };
+}
+
+export interface StubTarget extends AppearanceTarget {
+  readonly appearanceCalls: AppAppearance[];
+}
+
+/** Where the settings store shows the app's appearance. */
+export function stubTarget(): StubTarget {
+  let appearance = APP_DEFAULT;
+  const appearanceCalls: AppAppearance[] = [];
+  return {
+    appearanceCalls,
+    appearance: () => appearance,
+    setAppearance(a) {
+      appearance = a;
+      appearanceCalls.push(a);
+    },
   };
 }
 
@@ -67,10 +92,18 @@ export function stubFullscreen(initial = false): FullscreenControl & { readonly 
   };
 }
 
-export function stubApp(host: Partial<Host> = {}): { app: AppContext; sheet: StubSheet; storage: ReturnType<typeof memoryStorage> } {
+export interface StubNotes {
+  creatable: boolean;
+  deletable: boolean;
+  readonly calls: string[];
+}
+
+export function stubApp(host: Partial<Host> = {}): { app: AppContext; sheet: StubSheet; target: StubTarget; notes: StubNotes; storage: ReturnType<typeof memoryStorage> } {
   const sheet = stubSheet();
+  const target = stubTarget();
   const storage = memoryStorage();
-  const settings = settingsStore(loadSettings(storage), sheet, storage);
+  const settings = settingsStore(loadSettings(storage), target, storage);
+  const notes: StubNotes = { creatable: false, deletable: false, calls: [] };
   const doc: DocumentSession = {
     newDoc: () => undefined,
     open: async () => undefined,
@@ -87,5 +120,11 @@ export function stubApp(host: Partial<Host> = {}): { app: AppContext; sheet: Stu
     fullscreen: stubFullscreen(),
     ...host,
   };
-  return { app: { sheet, host: fullHost, settings, doc, ui: { openSettings: () => undefined } }, sheet, storage };
+  const noteCommands = {
+    canCreate: () => notes.creatable,
+    create: () => void notes.calls.push("create"),
+    canDelete: () => notes.deletable,
+    delete: () => void notes.calls.push("delete"),
+  };
+  return { app: { sheet, notes: noteCommands, host: fullHost, settings, doc, ui: { openSettings: () => undefined } }, sheet, target, notes, storage };
 }

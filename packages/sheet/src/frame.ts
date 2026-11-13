@@ -22,21 +22,39 @@ export interface Frame {
   readonly dy: number;
 }
 
-export function frameOf(doc: DocLayout, viewport: Viewport): Frame {
+/**
+ * window: the sheet fills its container, keeps a margin on every side and scrolls. content: the
+ * sheet keeps no margin across the lines and ends with its last line box, so a host that gives the
+ * container blockExtent() shows all of the text exactly, and places it itself.
+ */
+export type Fit = "window" | "content";
+
+function blockMargin(doc: DocLayout, fit: Fit): number {
+  return fit === "content" ? 0 : doc.resolved.margin;
+}
+
+/** The text's size across its lines with the margins the fit keeps, in px. */
+export function blockExtent(doc: DocLayout, fit: Fit): number {
+  const { em, linePitch } = doc.resolved;
+  return fit === "content" ? doc.blockTotal - (linePitch - em) : doc.blockTotal + 2 * blockMargin(doc, fit);
+}
+
+export function frameOf(doc: DocLayout, viewport: Viewport, fit: Fit = "window"): Frame {
   const { key, margin } = doc.resolved;
-  const blockSize = doc.blockTotal + 2 * margin;
+  const blockSize = blockExtent(doc, fit);
+  const edge = blockMargin(doc, fit);
   if (key.direction === "lrTb") {
     return {
       surface: { direction: "lrTb", blockSize: 0 },
       width: viewport.width,
       height: Math.max(viewport.height, blockSize),
       dx: Math.max(margin, Math.floor((viewport.width - key.lineLength) / 2)),
-      dy: margin,
+      dy: edge,
     };
   }
   const width = Math.max(viewport.width, blockSize);
   return {
-    surface: { direction: "tbRl", blockSize: width - margin },
+    surface: { direction: "tbRl", blockSize: width - edge },
     width,
     height: viewport.height,
     dx: 0,

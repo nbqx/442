@@ -8,8 +8,23 @@
   --k: 1.05;
 }
 html, body { margin: 0; height: 100%; background: var(--paper); color: var(--ink); }
-#sheet { position: fixed; inset: 0; background: var(--paper); transition: opacity 0.2s ease; }
-#sheet.turning { opacity: 0; }
+#sheet, #notes { position: fixed; inset: 0; background: var(--paper); transition: opacity 0.2s ease; }
+#sheet.turning, #notes.turning { opacity: 0; }
+/* The lower tier of a mode with notes. The app sets where it starts. Its rule is paler than a menu's edge. */
+#notes { box-sizing: border-box; overflow: hidden; border-top: 1px solid color-mix(in srgb, var(--edge) 50%, var(--paper)); }
+#notes[hidden] { display: none; }
+.note { position: absolute; top: 0; bottom: 0; }
+.note-sheet { position: absolute; inset: 0; }
+.note-number {
+  position: absolute; right: 0; top: calc(var(--note-em) * 0.85); width: var(--note-em); text-align: center; pointer-events: none;
+  font-family: var(--memo-type); font-size: calc(var(--note-em) * 0.62); line-height: 1; font-variant-numeric: lining-nums;
+  color: var(--tone); opacity: 0.75; white-space: nowrap;
+}
+.note[data-current="true"] .note-number { color: var(--ink); opacity: 1; font-weight: 600; }
+.note[data-current="true"]::after {
+  content: ""; position: absolute; right: calc(var(--note-em) * -0.35); top: calc(var(--note-em) * 2); bottom: calc(var(--note-em) * 2);
+  width: 1px; background: var(--ink); pointer-events: none;
+}
 
 .surface {
   position: fixed; z-index: 10; box-sizing: border-box; isolation: isolate;

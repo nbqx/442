@@ -174,6 +174,10 @@ Decided here, each reversible:
 - A pale rule separates the tiers. The lower tier scrolls with the upper one.
 - The app's mode is `"yoko" | "tate" | "nankuri"`. The core still knows only `direction`.
 
+**Notes are Markdown footnotes, from the user.** This overrides the ［注N］ storage in the paragraph above. In the text the marker after the annotated string is `[^N]`, as in `吾輩は猫[^1]である。`. The notes block at the end of the file is one line per note, `[^N]: string：note`, after one blank line, as in `[^1]: 猫：飼い主は苦沙弥先生。`. No other Markdown is interpreted: `#`, `**`, lists and the rest are literal characters in every mode. 横組 and 縦組 show the raw markers and the block.
+
+**The app holds no formatting information other than notes, from the user.** No size, typeface, alignment or line pitch is kept for a range of the text, and none is to be added. The settings apply to the whole document.
+
 **Typeface names in Japanese, from the user.** The typeface dropdowns show a font's Japanese name where it has one (ヒラギノ明朝 ProN), and the English name otherwise. A font entry has a drawing name and a label. Only the drawing name is stored. Families with a Japanese label come first in Japanese order, and the filter matches both names. This replaces the earlier decision to leave names in English.
 
 **No formatting information, from the user.** The app is not for making layouts. It holds no per-range or per-paragraph settings (size, typeface, alignment, line pitch): every setting applies to the whole sheet. The one thing a file holds besides its text is なんクリ's notes, written as Markdown footnotes (`[^N]` after the string, `[^N]: string：note` lines at the end). No other Markdown is interpreted. This replaces the `［注N］` spelling.
@@ -337,6 +341,22 @@ Recorded when tate-chu-yoko was set by ink.
 - `typeset()` rewrites each tate-chu-yoko digit's advance between `measureRuns` and `Layouter`: a digit advances to the next digit's ink less `FIGURE_GAP_EM` (0.04 em of the Latin size), and the last digit advances its ink's right edge plus the first digit's left bearing. stone draws each digit at the start of its advance and centres the advances in the column (layout.ts `applyTateChuYokoTbRl`), so the inks land 0.04 em apart and centred. No position is moved after layout.
 - The proper home is stone's `applyTateChuYokoTbRl`, which centres by advances. Until stone measures ink, the app does it through the advances.
 - Measured in headless Chrome at 40 px: Palatino's `11` went from an ink gap of 5.6 px to 1.5 px, and the blanks either side of each pair now agree within 0.13 px.
+
+Recorded when モード and なんクリ were built.
+
+- The app's `Appearance` is the sheet's with `mode: "yoko" | "tate" | "nankuri"` in place of `direction`. `MODE_SPECS` in `src/app/mode.ts` says what each mode asks of the layout: the direction, one tier or two with the text's share of the height, and whether notes are shown. Nothing else branches on a mode's name. The stored setting is `mode`. A stored `direction` from before is read as 横組 or 縦組.
+- Pointing at a モード option previews 横組 and 縦組 from each other. A preview never enters or leaves なんクリ, because that switch can replace the text and its undo history. A click does.
+- The file format is in `src/app/annotated.ts`. The notes block is the longest run of note lines that ends the file, and it counts only after a blank line and a body. A note line is `[^N]: string：note`, with one space after the footnote's colon. A note is recognised when its number heads exactly one line of the block and `[^N]` occurs exactly once in the body. Everything else stays in the text: a marker with no line, a line with no marker, a number used twice, a block that is not at the end, a file that is only a block. One newline after the block is dropped.
+- In a note line the string ends at the first `：` that no backslash precedes. In the string `\\`, `\：` and `\n` stand for a backslash, a fullwidth colon and a newline, so a string that holds a colon or spans a paragraph break still fits one line. The note is taken as written.
+- The writer numbers notes in the order of their strings and passes over any number the text itself spells as `[^N]`, so that text is never taken for a note's marker. The number shown in なんクリ is always the note's place in reading order.
+- An anchor moves through an edit by `mapSpan`. Text typed at either edge of a string stays outside it, text typed inside joins it, and a deletion takes what it covers. An anchor whose string is gone is empty and stays after text typed at its place.
+- A deletion loses where an anchor was. The core reports each change with the undo entry it belongs to (`onEdit`), and the app keeps the anchors as they stood before each entry and puts them back when the entry is undone, and likewise for redo.
+- While なんクリ is on, the text's sheet and the app's `notes` are the document, and the file's text is written from them. In the other modes the sheet's text is the file's text. Entering なんクリ parses and leaving it writes. With no notes nothing is replaced and the undo history survives.
+- Each note is its own core sheet, mounted with `fit: "content"` and `paragraphs: "one"`. One sheet for the whole tier would need the core to place paragraphs at offsets a host chooses, to draw a number it does not edit, and to keep one undo history for all notes. A sheet per note needs none of that. A note is mounted only while it is within 240 px of the window or has the caret. A note that leaves the view loses its own undo history.
+- A note's first column is centred under the column that holds the end of its string. A note in the way of the one before it starts further left, 1.5 em of the note size from it. A note never passes the left end of the text, where it could not be scrolled into view: the notes of the last columns start further right instead. A note that is not mounted is sized by its character count, and by its own layout once mounted.
+- The core gained: `setMarks` (a hairline beside a range and a label after it, in the gap between lines), `rangeRects`, `onPaint`, `onEdit`, `scrollBy`, `info().blockExtent` and `info().margin`, and the mount options `fit` and `paragraphs`. A sheet that is not focused and not suspended draws no caret. A sync that finds nothing changed since the last drawing draws nothing.
+- Commands act on the editor that has the caret, the text's sheet or a note's (`AppContext.sheet`). Find and replace started from a note search that note.
+- In vertical writing the hidden textarea sits one column to the left of the caret, so the IME's candidate window opens beside the column being typed and not over it. It never goes left of the visible part of the sheet.
 
 ## Open questions and risks
 

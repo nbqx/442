@@ -136,6 +136,28 @@ describe("the command tree", () => {
     expect(contextMenu(app).map(labelOf)).toEqual(listed(rootChildren()));
   });
 
+  it("adds 注釈を作成 after the clipboard rows when a string can be annotated, and 注釈を削除 on a note or an annotated string", () => {
+    const { app, notes } = stubApp();
+    const selected = { ...app, sheet: { ...app.sheet, selection: () => ({ anchor: range(0, 2).start, head: range(0, 2).end, affinity: "downstream" as const }) } };
+    notes.creatable = true;
+    expect(contextMenu(selected).map(labelOf)).toEqual(["コピー", "貼り付け", "切り取り", "注釈を作成"]);
+    notes.deletable = true;
+    expect(contextMenu(selected).map(labelOf)).toEqual(["コピー", "貼り付け", "切り取り", "注釈を作成", "注釈を削除"]);
+    notes.creatable = false;
+    expect(contextMenu(app).map(labelOf)).toEqual(["ファイル", "コピー", "貼り付け", "切り取り", "注釈を削除", "—", "すべて選択", "検索…", "置換…", "—", "全画面表示", "設定…"]);
+    notes.deletable = false;
+    expect(contextMenu(app).map(labelOf)).toEqual(listed(rootChildren()));
+  });
+
+  it("runs the note rows through the app's note commands, and never lists them in the tree the shortcuts come from", async () => {
+    const { app, notes } = stubApp();
+    notes.creatable = true;
+    notes.deletable = true;
+    for (const row of contextMenu(app)) if (row.kind === "leaf" && row.id.startsWith("note.")) await row.run(app);
+    expect(notes.calls).toEqual(["create", "delete"]);
+    expect(all(rootChildren()).filter((n) => n.id.startsWith("note."))).toEqual([]);
+  });
+
   it("disables cut and copy without a selection", () => {
     const { app } = stubApp();
     for (const id of ["edit.cut", "edit.copy"]) {
@@ -188,7 +210,7 @@ describe("the command tree", () => {
   });
 
   it("steps the size from the hidden zoom leaves", async () => {
-    const { app, sheet } = stubApp();
+    const { app, target: sheet } = stubApp();
     const run = async (id: string) => {
       const n = find(id);
       if (n.kind === "leaf") await n.run(app);

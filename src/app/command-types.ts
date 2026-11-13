@@ -9,8 +9,23 @@ export interface Ui {
   openSettings(): void;
 }
 
+/** What a command needs of the editor that has the caret, which is the text's sheet or a note's. */
+export type ActiveEditor = Pick<SheetHandle, "text" | "edit" | "select" | "selection" | "caretRect" | "offsetAt" | "setHighlights" | "suspend" | "info" | "focus">;
+
+export interface NoteCommands {
+  /** True when the mode shows notes and the text has a selection to annotate. */
+  canCreate(): boolean;
+  /** Attaches an empty note to the selected string and puts the caret in it. */
+  create(): void;
+  /** True when the caret is in a note or in an annotated string. */
+  canDelete(): boolean;
+  delete(): void;
+}
+
 export interface AppContext {
-  readonly sheet: SheetHandle;
+  /** The editor that has the caret. Its info() reports the text's layout and the editor's own composing and undo state. */
+  readonly sheet: ActiveEditor;
+  readonly notes: NoteCommands;
   readonly host: Host;
   readonly settings: SettingsStore;
   readonly doc: DocumentSession;

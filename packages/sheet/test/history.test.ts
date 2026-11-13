@@ -11,6 +11,9 @@ import {
   type HistoryEntry,
 } from "../src/history";
 
+let ids = 0;
+const fresh = (): number => ++ids;
+
 const run = (actions: readonly HistoryAction[], from: History = EMPTY_HISTORY): History =>
   actions.reduce(reduceHistory, from);
 
@@ -18,7 +21,7 @@ const typed = (start: number, inserted: string, at: number): HistoryAction => ({
   type: "record",
   origin: "typing",
   at,
-  entry: { start, removed: "", inserted, before: caretAt(start), after: caretAt(start + inserted.length) },
+  entry: { id: fresh(), start, removed: "", inserted, before: caretAt(start), after: caretAt(start + inserted.length) },
 });
 
 const backspaced = (caret: number, removed: string, at: number): HistoryAction => ({
@@ -26,6 +29,7 @@ const backspaced = (caret: number, removed: string, at: number): HistoryAction =
   origin: "typing",
   at,
   entry: {
+    id: fresh(),
     start: caret - removed.length,
     removed,
     inserted: "",
@@ -38,7 +42,7 @@ const forwardDeleted = (caret: number, removed: string, at: number): HistoryActi
   type: "record",
   origin: "typing",
   at,
-  entry: { start: caret, removed, inserted: "", before: caretAt(caret), after: caretAt(caret) },
+  entry: { id: fresh(), start: caret, removed, inserted: "", before: caretAt(caret), after: caretAt(caret) },
 });
 
 const atomic = (entry: HistoryEntry): HistoryAction => ({ type: "record", origin: "atomic", at: 0, entry });
@@ -46,7 +50,7 @@ const atomic = (entry: HistoryEntry): HistoryAction => ({ type: "record", origin
 describe("typing merges into one entry", () => {
   test("contiguous inserts within a second become one entry", () => {
     const history = run([typed(0, "あ", 0), typed(1, "い", 300), typed(2, "う", 900)]);
-    expect(history.done).toEqual([{ start: 0, removed: "", inserted: "あいう", before: caretAt(0), after: caretAt(3) }]);
+    expect(history.done).toMatchObject([{ start: 0, removed: "", inserted: "あいう", before: caretAt(0), after: caretAt(3) }]);
   });
 
   test("the second is measured from the previous keystroke, not from the entry's first", () => {
@@ -76,12 +80,12 @@ describe("typing merges into one entry", () => {
 
   test("backspaces merge, oldest text last", () => {
     const history = run([backspaced(3, "う", 0), backspaced(2, "い", 100), backspaced(1, "あ", 200)]);
-    expect(history.done).toEqual([{ start: 0, removed: "あいう", inserted: "", before: caretAt(3), after: caretAt(0) }]);
+    expect(history.done).toMatchObject([{ start: 0, removed: "あいう", inserted: "", before: caretAt(3), after: caretAt(0) }]);
   });
 
   test("forward deletes merge, in reading order", () => {
     const history = run([forwardDeleted(1, "い", 0), forwardDeleted(1, "う", 100)]);
-    expect(history.done).toEqual([{ start: 1, removed: "いう", inserted: "", before: caretAt(1), after: caretAt(1) }]);
+    expect(history.done).toMatchObject([{ start: 1, removed: "いう", inserted: "", before: caretAt(1), after: caretAt(1) }]);
   });
 
   test("an insert after deletes is a different kind, so a new entry", () => {
@@ -92,24 +96,39 @@ describe("typing merges into one entry", () => {
   test("typing over a selection and going on is one entry that restores the selection", () => {
     const selection: SinkSelection = { start: 1, end: 3, direction: "forward" };
     const history = run([
-      { type: "record", origin: "typing", at: 0, entry: { start: 1, removed: "いう", inserted: "か", before: selection, after: caretAt(2) } },
+      { type: "record", origin: "typing", at: 0, entry: { id: fresh(), start: 1, removed: "いう", inserted: "か", before: selection, after: caretAt(2) } },
       typed(2, "き", 100),
     ]);
-    expect(history.done).toEqual([{ start: 1, removed: "いう", inserted: "かき", before: selection, after: caretAt(3) }]);
+    expect(history.done).toMatchObject([{ start: 1, removed: "いう", inserted: "かき", before: selection, after: caretAt(3) }]);
   });
 
   test("deleting a selection does not absorb the backspace after it", () => {
     const selection: SinkSelection = { start: 1, end: 3, direction: "forward" };
     const history = run([
-      { type: "record", origin: "typing", at: 0, entry: { start: 1, removed: "いう", inserted: "", before: selection, after: caretAt(1) } },
+      { type: "record", origin: "typing", at: 0, entry: { id: fresh(), start: 1, removed: "いう", inserted: "", before: selection, after: caretAt(1) } },
       backspaced(1, "あ", 100),
     ]);
     expect(history.done.length).toBe(2);
   });
 });
 
+describe("entry ids", () => {
+  test("typing merged into an entry keeps the id the entry was recorded with", () => {
+    const first = typed(0, "あ", 0);
+    const history = run([first, typed(1, "い", 300), typed(2, "う", 600)]);
+    expect(history.done.map((entry) => entry.id)).toEqual([first.type === "record" ? first.entry.id : -1]);
+  });
+
+  test("an entry keeps its id through undo and redo", () => {
+    const history = run([typed(0, "あ", 0), typed(1, "\n", 10)]);
+    const ids = history.done.map((entry) => entry.id);
+    const back = run([{ type: "undo" }, { type: "undo" }, { type: "redo" }, { type: "redo" }], history);
+    expect(back.done.map((entry) => entry.id)).toEqual(ids);
+  });
+});
+
 describe("atomic entries", () => {
-  const paste: HistoryEntry = { start: 1, removed: "", inserted: "かき", before: caretAt(1), after: caretAt(3) };
+  const paste: HistoryEntry = { id: fresh(), start: 1, removed: "", inserted: "かき", before: caretAt(1), after: caretAt(3) };
 
   test("a paste never merges with typing before or after it", () => {
     const history = run([typed(0, "あ", 0), atomic(paste), typed(3, "い", 10)]);

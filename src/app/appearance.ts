@@ -1,13 +1,12 @@
 import {
   ALIGNS,
   DEFAULT_APPEARANCE as SHEET_DEFAULT,
-  DIRECTIONS,
   LATIN_SIZINGS,
   PUNCTUATIONS,
   SIZE_STEPS,
   WAOU_GAPS,
   type Align,
-  type Appearance,
+  type Appearance as SheetAppearance,
   type Direction,
   type FontClass,
   type LatinChoice,
@@ -16,9 +15,31 @@ import {
   type TypeChoice,
   type WaouGap,
 } from "@memo/sheet";
+import { MODE_SPECS, NOTE_SCALE, modeOfDirection, type Mode } from "./mode";
 
-export type { Align, Appearance, Direction, FontClass, LatinChoice, LatinSizing, Punctuation, TypeChoice, WaouGap };
-export { ALIGNS, DIRECTIONS, LATIN_SIZINGS, PUNCTUATIONS, WAOU_GAPS };
+export type { Align, FontClass, LatinChoice, LatinSizing, Punctuation, SheetAppearance, TypeChoice, WaouGap };
+export { ALIGNS, LATIN_SIZINGS, PUNCTUATIONS, WAOU_GAPS };
+
+/** The app's settings: the sheet's appearance with the mode in place of the direction, which follows from it. */
+export type Appearance = Omit<SheetAppearance, "direction"> & { readonly mode: Mode };
+
+export function directionOf(a: Pick<Appearance, "mode">): Direction {
+  return MODE_SPECS[a.mode].direction;
+}
+
+/** What the text's sheet is given. */
+export function sheetAppearance(a: Appearance): SheetAppearance {
+  const { mode, ...rest } = a;
+  return { ...rest, direction: MODE_SPECS[mode].direction };
+}
+
+/**
+ * What a note's sheet is given: the text's typography at NOTE_SCALE of the size the text is set at,
+ * in columns as long as the lower tier allows.
+ */
+export function noteAppearance(a: Appearance, textSize: number): SheetAppearance {
+  return { ...sheetAppearance(a), direction: "tbRl", size: textSize * NOTE_SCALE, maxColumnEm: null, preferLineLength: false };
+}
 
 export const FONT_CLASSES: readonly FontClass[] = ["serif", "sans-serif"];
 
@@ -29,14 +50,16 @@ export const DEFAULT_TYPE: TypeChoice = {
   latin: { kind: "auto" },
 };
 
-export const DEFAULT_APPEARANCE: Appearance = { ...SHEET_DEFAULT, type: DEFAULT_TYPE };
+const { direction: defaultDirection, ...sheetDefaults } = SHEET_DEFAULT;
+
+export const DEFAULT_APPEARANCE: Appearance = { ...sheetDefaults, mode: modeOfDirection(defaultDirection) ?? "yoko", type: DEFAULT_TYPE };
 
 export function measureOf(a: Appearance): number | null {
-  return a.direction === "lrTb" ? a.maxInlineEm : a.maxColumnEm;
+  return directionOf(a) === "lrTb" ? a.maxInlineEm : a.maxColumnEm;
 }
 
 export function withMeasure(a: Appearance, value: number | null): Appearance {
-  return a.direction === "lrTb" ? { ...a, maxInlineEm: value } : { ...a, maxColumnEm: value };
+  return directionOf(a) === "lrTb" ? { ...a, maxInlineEm: value } : { ...a, maxColumnEm: value };
 }
 
 export function isValidFamilyName(name: string): boolean {
@@ -54,7 +77,7 @@ export function sameType(a: TypeChoice, b: TypeChoice): boolean {
 
 export function sameAppearance(a: Appearance, b: Appearance): boolean {
   return (
-    a.direction === b.direction &&
+    a.mode === b.mode &&
     a.size === b.size &&
     a.linePitch === b.linePitch &&
     a.align === b.align &&

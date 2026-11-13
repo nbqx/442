@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_APPEARANCE, DEFAULT_TYPE } from "../src/app/appearance";
 import { SETTINGS_KEY, loadSettings, parseSettings, settingsStore } from "../src/app/settings";
-import { memoryStorage, stubSheet } from "./helpers";
+import { memoryStorage, stubTarget } from "./helpers";
 import { LINE_PITCH, MEASURE, SIZE } from "../src/app/settings-table";
 
 describe("parseSettings", () => {
@@ -15,12 +15,22 @@ describe("parseSettings", () => {
 
   it("falls back field by field and keeps the valid fields", () => {
     const a = parseSettings({ appearance: { direction: "tbRl", size: "big", linePitch: 99, align: "sideways", kinsoku: "yes", punctuation: "half" } }).appearance;
-    expect(a.direction).toBe("tbRl");
+    expect(a.mode).toBe("tate");
     expect(a.size).toBe(18);
     expect(a.linePitch).toBe(LINE_PITCH.range.max);
     expect(a.align).toBe("justify");
     expect(a.kinsoku).toBe(true);
     expect(a.punctuation).toBe("half");
+  });
+
+  it("keeps a known mode, reads the direction stored before modes existed, and defaults anything else to 横組", () => {
+    expect(DEFAULT_APPEARANCE.mode).toBe("yoko");
+    for (const mode of ["yoko", "tate", "nankuri"]) expect(parseSettings({ appearance: { mode } }).appearance.mode).toBe(mode);
+    expect(parseSettings({ appearance: { direction: "tbRl" } }).appearance.mode).toBe("tate");
+    expect(parseSettings({ appearance: { direction: "lrTb" } }).appearance.mode).toBe("yoko");
+    expect(parseSettings({ appearance: { mode: "nankuri", direction: "lrTb" } }).appearance.mode).toBe("nankuri");
+    for (const mode of ["vertical", "tbRl", 2, null]) expect(parseSettings({ appearance: { mode } }).appearance.mode).toBe("yoko");
+    expect("direction" in parseSettings({ appearance: { direction: "tbRl" } }).appearance).toBe(false);
   });
 
   it("clamps size into the settings table's range", () => {
@@ -74,18 +84,42 @@ describe("parseSettings", () => {
 });
 
 describe("settingsStore", () => {
-  it("persists on update and applies to the sheet", () => {
-    const sheet = stubSheet();
+  it("persists なんクリ and reads it back", () => {
+    const sheet = stubTarget();
     const storage = memoryStorage();
     const store = settingsStore(loadSettings(storage), sheet, storage);
-    store.update((s) => ({ ...s, appearance: { ...s.appearance, direction: "tbRl" } }));
-    expect(sheet.appearance().direction).toBe("tbRl");
-    expect(loadSettings(storage).appearance.direction).toBe("tbRl");
+    store.update((s) => ({ ...s, appearance: { ...s.appearance, mode: "nankuri" } }));
+    expect(sheet.appearance().mode).toBe("nankuri");
+    expect(JSON.parse(storage.data.get(SETTINGS_KEY) ?? "{}").appearance.mode).toBe("nankuri");
+    expect(loadSettings(storage).appearance.mode).toBe("nankuri");
+  });
+
+  it("previews 縦組 from 横組, and shows the committed mode when a preview would enter or leave なんクリ", () => {
+    const sheet = stubTarget();
+    const storage = memoryStorage();
+    const store = settingsStore(loadSettings(storage), sheet, storage);
+    store.preview({ ...DEFAULT_APPEARANCE, mode: "tate" });
+    expect(sheet.appearance().mode).toBe("tate");
+    store.preview({ ...DEFAULT_APPEARANCE, mode: "nankuri", size: 30 });
+    expect(sheet.appearance()).toMatchObject({ mode: "yoko", size: 30 });
+    store.update((s) => ({ ...s, appearance: { ...s.appearance, mode: "nankuri" } }));
+    store.preview({ ...store.get().appearance, mode: "yoko" });
+    expect(sheet.appearance().mode).toBe("nankuri");
+    expect(store.get().appearance.mode).toBe("nankuri");
+  });
+
+  it("persists on update and applies to the sheet", () => {
+    const sheet = stubTarget();
+    const storage = memoryStorage();
+    const store = settingsStore(loadSettings(storage), sheet, storage);
+    store.update((s) => ({ ...s, appearance: { ...s.appearance, mode: "tate" } }));
+    expect(sheet.appearance().mode).toBe("tate");
+    expect(loadSettings(storage).appearance.mode).toBe("tate");
     expect(storage.data.has(SETTINGS_KEY)).toBe(true);
   });
 
   it("re-validates what an update writes", () => {
-    const sheet = stubSheet();
+    const sheet = stubTarget();
     const storage = memoryStorage();
     const store = settingsStore(loadSettings(storage), sheet, storage);
     store.update((s) => ({ ...s, appearance: { ...s.appearance, size: 9000 } }));
@@ -93,7 +127,7 @@ describe("settingsStore", () => {
   });
 
   it("previews without persisting and reverts to the stored value", () => {
-    const sheet = stubSheet();
+    const sheet = stubTarget();
     const storage = memoryStorage();
     const store = settingsStore(loadSettings(storage), sheet, storage);
     store.preview({ ...DEFAULT_APPEARANCE, size: 32 });
@@ -104,7 +138,7 @@ describe("settingsStore", () => {
   });
 
   it("settle persists without touching the sheet", () => {
-    const sheet = stubSheet();
+    const sheet = stubTarget();
     const storage = memoryStorage();
     const store = settingsStore(loadSettings(storage), sheet, storage);
     store.settle({ ...DEFAULT_APPEARANCE, size: 24 });
@@ -113,7 +147,7 @@ describe("settingsStore", () => {
   });
 
   it("does not call the sheet again for an equal appearance", () => {
-    const sheet = stubSheet();
+    const sheet = stubTarget();
     const storage = memoryStorage();
     const store = settingsStore(loadSettings(storage), sheet, storage);
     store.preview({ ...DEFAULT_APPEARANCE, size: 32 });
@@ -131,7 +165,7 @@ describe("settingsStore", () => {
       },
     };
     expect(loadSettings(broken).appearance).toEqual(DEFAULT_APPEARANCE);
-    const store = settingsStore(loadSettings(broken), stubSheet(), broken);
+    const store = settingsStore(loadSettings(broken), stubTarget(), broken);
     expect(() => store.update((s) => s)).not.toThrow();
   });
 });

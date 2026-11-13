@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { japaneseFamily, type Appearance } from "@memo/sheet";
-import { DEFAULT_APPEARANCE } from "../src/app/appearance";
+import { japaneseFamily } from "@memo/sheet";
+import { DEFAULT_APPEARANCE, type Appearance } from "../src/app/appearance";
 import { MENU_TYPE_PROPERTY, typesetMenus } from "../src/app/menu-type";
 
 function fakes(initial: Appearance) {
