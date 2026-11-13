@@ -156,6 +156,8 @@ A second spike measures the details this rests on: which textarea style causes t
 
 **Line length, from the user.** `maxInlineEm` and `maxColumnEm` are `number | null`: a cap in characters (defaults 40 and 30), or null to fill the window. The menu has one 行の長さ branch that edits the field for the direction in use, with steps from 20 to 50 characters, 窓に合わせる, and a number from 10 to 100. Text shorter than the window is centred across it.
 
+**Selection menu and dropdown details, decided with the user.** With text selected, a right click shows only コピー, 貼り付け, 切り取り. With nothing selected it shows the full menu. In the settings panel the whole row of a pick opens its list (name, box or ▾), every list row is clickable edge to edge, and the options in a list use the same small type as the setting names.
+
 **Reset, decided with the user.** The settings panel ends with a right-aligned button, デフォルトにする, under a pale rule. A click returns every setting to its default in one step and persists it. Text, selection and undo history are untouched.
 
 **Punctuation wording, decided with the user.** The setting is 約物の詰め and its options are 連続するときのみ (contextual, the default), なし (every mark full width) and すべて (every mark half width). The panel is 244 px wide at base size so the longest option fits.
