@@ -154,6 +154,8 @@ A second spike measures the details this rests on: which textarea style causes t
 
 **Kinsoku and punctuation settings, decided with the user.** `Appearance` gains `kinsoku: boolean` (default true) and `punctuation: "contextual" | "full" | "half"` (default contextual), mapped to stone's `kinsoku` and `punctuationMode`. Final shape: `{ direction, type, size, lineGap, align, kinsoku, punctuation, maxInlineEm, maxColumnEm }`. The menu has 禁則 and 約物の詰め branches. `dividesByWords` stays on and is not a setting. Kinsoku strength, editable character lists and hanging punctuation are not possible from outside the engine: its character sets are fixed constants in `punctuation.ts` and `KINSOKU_HANGING` is unused. Those are a separate piece of work on stone_engine_js, not part of this app.
 
+**Line length, from the user.** `maxInlineEm` and `maxColumnEm` are `number | null`: a cap in characters (defaults 40 and 30), or null to fill the window. The menu has one 行の長さ branch that edits the field for the direction in use, with steps from 20 to 50 characters, 窓に合わせる, and a number from 10 to 100. Text shorter than the window is centred across it.
+
 **Look, decided with the user from a rendered sample.** These override the palette and grid descriptions above.
 
 - The sheet fills the window. No desk colour, no shadow, no border.
