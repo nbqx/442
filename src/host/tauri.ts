@@ -1,7 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { decode, encode } from "./codec";
-import { canvasMeasure, orderFamilies, probeFamily, type MeasureText } from "./fonts";
-import type { FileHost, FileRef, FontCatalog, FontFamily } from "./types";
+import type { FileHost, FileRef } from "./types";
 
 /** Rust's row id in its file table. The WebView never holds a path. */
 export type FileId = number & { readonly __brand: "FileId" };
@@ -65,59 +64,5 @@ export function createTauriFiles(commands = tauriFileCommands): FileHost {
       return ref;
     },
     saveAs,
-  };
-}
-
-function memoized(measure: MeasureText): MeasureText {
-  const widths = new Map<string, number>();
-  return (font, text) => {
-    const key = `${font}\u0000${text}`;
-    const known = widths.get(key);
-    if (known !== undefined) return known;
-    const width = measure(font, text);
-    widths.set(key, width);
-    return width;
-  };
-}
-
-const PROBE_SLICE_MS = 8;
-const yieldToEvents = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
-
-/**
- * WebKit pays about 13 ms the first time it is asked for a family it will not draw, and on macOS it
- * will not draw user-installed fonts, so a full probe takes seconds. It runs in slices between
- * events, once per process.
- */
-async function probeInSlices(names: readonly string[], has: (family: string) => boolean): Promise<string[]> {
-  const usable: string[] = [];
-  let sliceStart = performance.now();
-  for (const name of names) {
-    if (has(name)) usable.push(name);
-    if (performance.now() - sliceStart > PROBE_SLICE_MS) {
-      await yieldToEvents();
-      sliceStart = performance.now();
-    }
-  }
-  return usable;
-}
-
-export function createTauriFonts(
-  listFamilies = () => invoke<string[]>("list_font_families"),
-  measureText: MeasureText = canvasMeasure(),
-): FontCatalog {
-  const measure = memoized(measureText);
-  const has = (family: string): boolean => probeFamily(measure, family);
-  let usable: Promise<FontFamily[]> | null = null;
-  return {
-    has,
-    async list() {
-      usable ??= listFamilies().then((names) => probeInSlices(names, has)).then(orderFamilies);
-      try {
-        return { families: await usable, source: "system" };
-      } catch (e) {
-        usable = null;
-        throw e;
-      }
-    },
   };
 }

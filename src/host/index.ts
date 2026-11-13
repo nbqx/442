@@ -1,6 +1,7 @@
 import { createBrowserFiles } from "./browser";
 import { createBrowserFonts } from "./fonts";
-import { createTauriFiles, createTauriFonts, isTauri } from "./tauri";
+import { createTauriFiles, isTauri } from "./tauri";
+import { createTauriFonts } from "./tauri-fonts";
 import type { Host } from "./types";
 
 /** The one place a Host implementation is chosen. */

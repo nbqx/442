@@ -1,6 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { INK_PROPERTY, range, type Appearance, type SheetHandle } from "@memo/sheet";
-import { createTauriFonts, type FileEntry, type FileId, tauriFileCommands } from "./tauri";
+import { runFontExperiment, watchFrames, type SourceRow } from "./font-experiment";
+import { canvasMeasure, probeFamily } from "./fonts";
+import { type FileEntry, type FileId, tauriFileCommands } from "./tauri";
+import { createTauriFonts, desktopFonts, type FontEntry, tauriFontCommands } from "./tauri-fonts";
 
 type Json = string | number | boolean | null | readonly Json[] | { readonly [key: string]: Json };
 type Observation = { readonly ok: boolean } & { readonly [key: string]: Json };
@@ -142,7 +145,7 @@ const CHECKS: readonly Check[] = [
       const provoked = probe.csp.splice(before);
       const inlineRan = window.__memoInlineRan === true;
       const started = performance.now();
-      const families = await invoke<string[]>("list_font_families");
+      const families = await invoke<unknown[]>("list_fonts");
       const elapsed = round(performance.now() - started);
       const metaCsp = document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute("content") ?? null;
       return {
@@ -222,48 +225,153 @@ const CHECKS: readonly Check[] = [
     },
   },
   {
+    name: "font_rule",
+    async run() {
+      const sources = await invoke<SourceRow[]>("selftest_font_sources");
+      const measure = canvasMeasure();
+      const t = performance.now();
+      const drawable = sources.map((s) => probeFamily(measure, s.family));
+      const probeMs = round(performance.now() - t);
+      const byPlace: { [place: string]: { [k: string]: number } } = {};
+      const ruleSaysNameButRefused: string[] = [];
+      const ruleSaysFileButDrawable: string[] = [];
+      sources.forEach((s, i) => {
+        const d = drawable[i] === true;
+        const cell = (byPlace[s.place] ??= { families: 0, drawable: 0 });
+        cell.families = (cell.families ?? 0) + 1;
+        if (d) cell.drawable = (cell.drawable ?? 0) + 1;
+        if (s.byName && !d) ruleSaysNameButRefused.push(s.family);
+        if (!s.byName && d) ruleSaysFileButDrawable.push(s.family);
+      });
+      return {
+        ok: ruleSaysNameButRefused.length === 0,
+        families: sources.length,
+        drawableByProbe: drawable.filter(Boolean).length,
+        probeMs,
+        byPlace,
+        ruleSaysNameButRefused,
+        ruleSaysFileButDrawable,
+      };
+    },
+  },
+  {
     name: "fonts",
     async run() {
-      const t0 = performance.now();
-      const names = await invoke<string[]>("list_font_families");
-      const listMs = round(performance.now() - t0);
-      const catalog = createTauriFonts();
-      const gaps: number[] = [];
-      let watching = true;
-      const watch = (last: number): void =>
-        void requestAnimationFrame((now) => {
-          gaps.push(now - last);
-          if (watching) watch(now);
-        });
-      watch(performance.now());
-      const t1 = performance.now();
+      const catalog = desktopFonts();
+      if (catalog === null) throw new Error("the host made no desktop font catalog");
+      const t = performance.now();
       const offered = (await catalog.list()).families;
-      const listAndProbeMs = round(performance.now() - t1);
-      watching = false;
+      const openMs = round(performance.now() - t);
       const t2 = performance.now();
-      await catalog.list();
-      const secondListMs = round(performance.now() - t2);
-      const sorted = names.every((n, i) => i === 0 || (names[i - 1] ?? "") < n);
-      const dotted = names.filter((n) => n.startsWith("."));
-      const minchoListed = names.includes(DEFAULT_MINCHO);
-      const minchoUsable = catalog.has(DEFAULT_MINCHO);
-      const refused = names.filter((n) => !offered.some((f) => f.family === n));
+      const entries = await tauriFontCommands.list();
+      const invokeMs = round(performance.now() - t2);
+      const kind = (family: string): string | null => entries.find((e) => e.family === family)?.kind ?? null;
+      const byName = entries.filter((e) => e.kind === "byName");
+      const fromFile = entries.filter((e) => e.kind === "fromFile");
+      const label = (family: string): string | null => entries.find((e) => e.family === family)?.label ?? null;
       return {
-        ok: names.length > 0 && dotted.length === 0 && sorted && minchoListed && minchoUsable && offered.every((f) => catalog.has(f.family)),
-        listed: names.length,
-        listMs,
+        ok: openMs < 300 && offered.length === entries.length && kind(DEFAULT_MINCHO) === "byName" && kind("YuMincho") === "fromFile" && byName.every((e) => catalog.has(e.family)),
+        openMs,
+        listInvokeMs: invokeMs,
         offered: offered.length,
-        listAndProbeMs,
-        longestFrameGapDuringProbeMs: quantile(gaps, 1),
-        secondListMs,
-        sortedUnique: sorted,
-        dotPrefixed: dotted.length,
-        defaultMincho: { family: DEFAULT_MINCHO, listed: minchoListed, usable: minchoUsable },
-        yuMincho: { listed: names.includes("YuMincho"), usable: catalog.has("YuMincho") },
-        refusedByProbe: refused.length,
-        refusedSample: refused.slice(0, 8),
-        offeredFirst: offered.slice(0, 8).map((f) => f.family),
+        byName: byName.length,
+        fromFile: fromFile.length,
+        defaultMincho: { kind: kind(DEFAULT_MINCHO), label: label(DEFAULT_MINCHO) },
+        yuMincho: { kind: kind("YuMincho"), label: label("YuMincho") },
+        offeredFirst: offered.slice(0, 6).map((f) => `${f.family} / ${f.displayName}`),
+        fetchedBeforeAnyChoice: catalog.loads().length,
       };
+    },
+  },
+  {
+    name: "font_choice",
+    async run({ sheet }) {
+      const catalog = desktopFonts();
+      if (catalog === null) throw new Error("the host made no desktop font catalog");
+      const entries = await tauriFontCommands.list();
+      const measure = canvasMeasure();
+      const target = entries.find((e) => e.kind === "fromFile" && /Mincho|明朝/.test(e.family) && !probeFamily(measure, e.family));
+      if (target === undefined) throw new Error("no file-backed Mincho to choose");
+      const saved = sheet.appearance();
+      const drawableBefore = probeFamily(measure, target.family);
+      const stopWatch = watchFrames();
+      const t = performance.now();
+      withAppearance(sheet, { direction: "lrTb", size: 18, type: { ...saved.type, japanese: target.family, latin: { kind: "family", family: target.family } } });
+      sheet.setText("Hamburgefonstiv 永あ");
+      sheet.select(range(sheet.text().length, sheet.text().length));
+      const caretBefore = round(sheet.caretRect().x);
+      const latinBefore = sheet.info().latin.source;
+      const timeout = new Promise<null>((r) => setTimeout(() => r(null), 5000));
+      await Promise.resolve();
+      const fetchesStarted = catalog.loads().length;
+      const load = await Promise.race([Promise.all(catalog.loads()).then((all) => all.find((l) => l.family === target.family) ?? null), timeout]);
+      const toLoadedMs = round(performance.now() - t);
+      await frames(2);
+      const toRelaidMs = round(performance.now() - t);
+      const longestFrameMs = stopWatch();
+      const caretLoaded = round(sheet.caretRect().x);
+      const latinLoaded = sheet.info().latin.source;
+      withAppearance(sheet, { size: 19 });
+      withAppearance(sheet, { size: 18 });
+      await frames(2);
+      const caretFresh = round(sheet.caretRect().x);
+      sheet.setAppearance(saved);
+      return {
+        ok: !drawableBefore && load?.status === "loaded" && probeFamily(measure, target.family) && caretLoaded === caretFresh && caretLoaded !== caretBefore && latinLoaded === "chosen",
+        family: target.family,
+        label: target.label,
+        drawableBefore,
+        fetchesStarted,
+        load: load === null ? null : { bytes: load.bytes, ms: round(load.ms), status: load.status },
+        toLoadedMs,
+        toRelaidMs,
+        longestFrameMs,
+        caretX: { beforeTheFaceArrived: caretBefore, afterItArrived: caretLoaded, freshLayout: caretFresh },
+        latinSource: { beforeTheFaceArrived: latinBefore, afterItArrived: latinLoaded },
+      };
+    },
+  },
+  {
+    name: "font_launch",
+    async run({ sheet }) {
+      const first = await desktopFonts()?.loads()[0];
+      if (first === undefined) throw new Error("no face was fetched before this check");
+      const saved = sheet.appearance();
+      withAppearance(sheet, { type: { ...saved.type, japanese: first.family } });
+      await frames(2);
+      const slowList = async (): Promise<readonly FontEntry[]> => {
+        const list = await tauriFontCommands.list();
+        await frames(5);
+        return list;
+      };
+      const t = performance.now();
+      const relaunched = createTauriFonts({ list: slowList, face: tauriFontCommands.face }, document);
+      await frames(1);
+      const startedBeforeList = relaunched.loads().length;
+      const loads = await Promise.race([
+        (async () => {
+          while (relaunched.loads().length === 0) await frames(1);
+          return Promise.all(relaunched.loads());
+        })(),
+        new Promise<null>((r) => setTimeout(() => r(null), 5000)),
+      ]);
+      const ms = round(performance.now() - t);
+      sheet.setAppearance(saved);
+      return {
+        ok: startedBeforeList === 0 && loads !== null && loads.some((l) => l.family === first.family && l.status === "loaded"),
+        sheetNames: first.family,
+        startedBeforeList,
+        fetched: loads === null ? null : loads.map((l) => ({ family: l.family, ms: round(l.ms), status: l.status })),
+        ms,
+      };
+    },
+  },
+  {
+    name: "font_experiment",
+    async run({ probe }) {
+      const sources = await invoke<SourceRow[]>("selftest_font_sources");
+      const result = await runFontExperiment(sources, probe.csp, (what) => report({ check: "font_experiment_step", at: round(performance.now()), what }));
+      return { ok: true, ...result };
     },
   },
   ...(["lrTb", "tbRl"] as const).map(
