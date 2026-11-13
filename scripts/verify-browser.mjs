@@ -1412,9 +1412,9 @@ try {
       await waitFor(menuOpen, "a right click on the selected string opens the menu");
       await settle();
       const rows = (await rowsOf(".menu-root")).map(([label]) => label);
-      const row = await rowCenter(".menu-root .menu-row", "注釈を作成");
+      const row = await rowCenter(".menu-root .menu-row", "注釈");
       await click(row.x, row.y);
-      await waitFor(`${allClosed} && window.__memoNotes().editing !== null && document.activeElement?.closest?.("#notes .note") !== null`, "注釈を作成 closes the menu and puts the caret in the new note");
+      await waitFor(`${allClosed} && window.__memoNotes().editing !== null && document.activeElement?.closest?.("#notes .note") !== null`, "注釈 closes the menu and puts the caret in the new note");
       if (typed !== "") await typeText(typed);
       await frames();
       return rows;
@@ -1458,9 +1458,9 @@ try {
     await frames();
     const before = await textLayout();
     const rows = await annotate(cat, cat + 1, "");
-    check(js(rows) === js(["コピー", "貼り付け", "切り取り", "注釈を作成"]), "over a selection in the upper tier the menu has one more row, 注釈を作成", rows);
+    check(js(rows) === js(["コピー", "貼り付け", "切り取り", "注釈"]), "over a selection in the upper tier the menu has one more row, 注釈", rows);
     const made = await inspect();
-    check(made.notes.length === 1 && made.notes[0].start === cat && made.notes[0].end === cat + 1 && made.notes[0].note === "" && made.editing === made.notes[0].id && (await focusInNote()) === made.notes[0].id, "注釈を作成 attaches an empty note to the selected string and the caret is in that note", made);
+    check(made.notes.length === 1 && made.notes[0].start === cat && made.notes[0].end === cat + 1 && made.notes[0].note === "" && made.editing === made.notes[0].id && (await focusInNote()) === made.notes[0].id, "注釈 attaches an empty note to the selected string and the caret is in that note", made);
     check((await textLayout()) === before && (await sheet("text()")) === TEXT, "creating the note moved no glyph of the text and changed no character", null);
     const [catBox] = await rangeRects(cat, cat + 1);
     const drawn = await marks();
@@ -1589,7 +1589,7 @@ try {
     await waitFor(menuOpen, "a right click on a note opens the menu");
     await settle();
     const noteRows = (await rowsOf(".menu-root")).map(([label]) => label);
-    check(noteRows.includes("注釈を削除") && !noteRows.includes("注釈を作成"), "the menu on a note offers 注釈を削除 and not 注釈を作成", noteRows);
+    check(noteRows.includes("注釈を削除") && !noteRows.includes("注釈"), "the menu on a note offers 注釈を削除 and not 注釈", noteRows);
     const remove = await rowCenter(".menu-root .menu-row", "注釈を削除");
     const beforeDelete = await textLayout();
     await click(remove.x, remove.y);
@@ -1614,7 +1614,7 @@ try {
     await waitFor(menuOpen, "a right click on plain text opens the menu");
     await settle();
     const plainRows = (await rowsOf(".menu-root")).map(([label]) => label);
-    check(!plainRows.includes("注釈を削除") && !plainRows.includes("注釈を作成"), "the menu on plain text with no selection has no note row", plainRows);
+    check(!plainRows.includes("注釈を削除") && !plainRows.includes("注釈"), "the menu on plain text with no selection has no note row", plainRows);
     await closeAll("Esc closes the menu on plain text");
 
     const EXPECTED = `${TEXT.slice(0, cat + 1)}[^1]${TEXT.slice(cat + 1, student + 2)}[^2]${TEXT.slice(student + 2)}\n\n[^1]: 猫：ネコ科の動物。\n[^2]: 書生：学生のこと。他家に住み込んで勉強する若者。`;

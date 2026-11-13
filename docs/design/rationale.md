@@ -160,7 +160,7 @@ A second spike measures the details this rests on: which textarea style causes t
 
 **モード and the なんクリ mode, from the user.** The setting 組方向 becomes モード with three options: 横組, 縦組 and なんクリ. 横組 and 縦組 are the old 横書き and 縦書き.
 
-なんクリ is vertical writing in two tiers, the upper 70 % of the window's height and the lower 30 %. The upper tier is the text, edited as usual. With a string selected there, the context menu offers 注釈を作成, which attaches a note to that string and puts the caret in the note in the lower tier, where it is edited.
+なんクリ is vertical writing in two tiers, the upper 70 % of the window's height and the lower 30 %. The upper tier is the text, edited as usual. With a string selected there, the context menu offers 注釈, which attaches a note to that string and puts the caret in the note in the lower tier, where it is edited.
 
 Decided with the user:
 - Storage is the same plain-text file. A marker ［注N］ follows the annotated string in the text, and the notes are listed at the end of the file after a blank line, one per line, as ［注N］string：note. Another editor reads the file as ordinary text.

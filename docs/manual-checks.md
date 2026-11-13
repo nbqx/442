@@ -144,9 +144,9 @@ shows while the sheet is in full screen and in front, and any text under the not
 ## 11. なんクリ and its footnotes
 
 1. Open the settings and choose モード > なんクリ.
-2. Type `吾輩は猫である。名前はまだ無い。`. Select `猫`, right click it and choose 注釈を作成.
+2. Type `吾輩は猫である。名前はまだ無い。`. Select `猫`, right click it and choose 注釈.
 3. Type `飼い主は苦沙弥先生。` with the Japanese input method, then press Return.
-4. Select `無い`, choose 注釈を作成, type `この時点では。` and press Return.
+4. Select `無い`, choose 注釈, type `この時点では。` and press Return.
 5. Scroll the text with the wheel or the trackpad, over the upper tier and over the lower tier.
 6. Save with Cmd+S and read the file with `cat`.
 7. Choose モード > 縦組, then モード > なんクリ again.

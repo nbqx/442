@@ -136,13 +136,13 @@ describe("the command tree", () => {
     expect(contextMenu(app).map(labelOf)).toEqual(listed(rootChildren()));
   });
 
-  it("adds 注釈を作成 after the clipboard rows when a string can be annotated, and 注釈を削除 on a note or an annotated string", () => {
+  it("adds 注釈 after the clipboard rows when a string can be annotated, and 注釈を削除 on a note or an annotated string", () => {
     const { app, notes } = stubApp();
     const selected = { ...app, sheet: { ...app.sheet, selection: () => ({ anchor: range(0, 2).start, head: range(0, 2).end, affinity: "downstream" as const }) } };
     notes.creatable = true;
-    expect(contextMenu(selected).map(labelOf)).toEqual(["コピー", "貼り付け", "切り取り", "注釈を作成"]);
+    expect(contextMenu(selected).map(labelOf)).toEqual(["コピー", "貼り付け", "切り取り", "注釈"]);
     notes.deletable = true;
-    expect(contextMenu(selected).map(labelOf)).toEqual(["コピー", "貼り付け", "切り取り", "注釈を作成", "注釈を削除"]);
+    expect(contextMenu(selected).map(labelOf)).toEqual(["コピー", "貼り付け", "切り取り", "注釈", "注釈を削除"]);
     notes.creatable = false;
     expect(contextMenu(app).map(labelOf)).toEqual(["ファイル", "コピー", "貼り付け", "切り取り", "注釈を削除", "—", "すべて選択", "検索…", "置換…", "—", "全画面表示", "設定…"]);
     notes.deletable = false;

@@ -96,7 +96,7 @@ export const COMMANDS: Branch = {
   ],
 };
 
-export const CREATE_NOTE: Leaf = plain("note.create", "注釈を作成", (app) => app.notes.create(), { onSelection: true });
+export const CREATE_NOTE: Leaf = plain("note.create", "注釈", (app) => app.notes.create(), { onSelection: true });
 export const DELETE_NOTE: Leaf = plain("note.delete", "注釈を削除", (app) => app.notes.delete(), { onSelection: true });
 
 /** The note rows the editor state calls for. They follow the clipboard rows. */
