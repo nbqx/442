@@ -6,6 +6,9 @@ export interface TypeChoice {
   readonly latin: { readonly kind: "followJapanese" } | { readonly kind: "family"; readonly family: string };
 }
 
+/** Applies to every line of the document. In tbRl start is the top of the column and end is the bottom. */
+export type Align = "justify" | "start" | "center" | "end";
+
 export interface Appearance {
   readonly direction: Direction;
   readonly type: TypeChoice;
@@ -13,6 +16,7 @@ export interface Appearance {
   readonly size: number;
   /** The empty band between consecutive lines (lrTb) or columns (tbRl), in em. */
   readonly lineGap: number;
+  readonly align: Align;
   /** Cap on line length in lrTb, in em. */
   readonly maxInlineEm: number;
   /** Cap on column length in tbRl, in em. */
@@ -34,6 +38,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
   type: { japanese: null, latin: { kind: "followJapanese" } },
   size: 18,
   lineGap: 0.9,
+  align: "justify",
   maxInlineEm: 40,
   maxColumnEm: 30,
 };

@@ -17,6 +17,8 @@ describe("the layout hash", () => {
     ["Japanese family", plainLrTb, { ...plainLrTb, type: { ...plainLrTb.type, japanese: "Hiragino Mincho ProN" } }],
     ["Latin family", plainLrTb, { ...plainLrTb, type: { japanese: null, latin: { kind: "family", family: "Georgia" } } }],
     ["size", plainLrTb, { ...plainLrTb, size: 20 }],
+    ["alignment", plainLrTb, { ...plainLrTb, align: "center" }],
+    ["alignment in tbRl", plainTbRl, { ...plainTbRl, align: "end" }],
     ["line gap", plainLrTb, { ...plainLrTb, lineGap: 1 }],
   ])("changes with %s", (_field, before, after) => {
     expect(hash(after)).not.toBe(hash(before));
@@ -61,5 +63,24 @@ describe("the line", () => {
 
   test("the line pitch is the em plus the gap", () => {
     expect(resolveLayout({ ...plainLrTb, size: 20, lineGap: 0.5 }, WIDE, 0).linePitch).toBe(30);
+  });
+});
+
+describe("alignment", () => {
+  test.each([
+    ["justify", "justify"],
+    ["start", "leading"],
+    ["center", "center"],
+    ["end", "trailing"],
+  ] as const)("%s is stone's %s", (align, textAlign) => {
+    expect(resolveLayout({ ...plainLrTb, align }, WIDE, 0).key.options.textAlign).toBe(textAlign);
+    expect(resolveLayout({ ...plainTbRl, align }, WIDE, 0).key.options.textAlign).toBe(textAlign);
+  });
+
+  test("kinsoku and stone's punctuation squeezing stay on under every alignment", () => {
+    for (const align of ["justify", "start", "center", "end"] as const) {
+      const { options } = resolveLayout({ ...plainLrTb, align }, WIDE, 0).key;
+      expect(options).toMatchObject({ kinsoku: true, punctuationMode: "stone" });
+    }
   });
 });

@@ -88,20 +88,20 @@ function affinityOn(layout: ParaLayout, line: number, boundary: number): Affinit
   return boundary === layout.lineStarts[line + 1] && endsAtSoftWrap(layout, line) ? "upstream" : "downstream";
 }
 
-function inlineOfBoundary(layout: ParaLayout, line: number, boundary: number): number {
+function inlineOfBoundary(doc: DocLayout, layout: ParaLayout, line: number, boundary: number): number {
   const start = layout.lineStarts[line];
   const end = layout.lineStarts[line + 1];
   const { ctx } = layout;
   if (boundary < end) return inlineStartOf(ctx, ctx.runs[boundary]);
-  return end > start ? inlineEndOf(ctx, ctx.runs[end - 1]) : 0;
+  return end > start ? inlineEndOf(ctx, ctx.runs[end - 1]) : doc.resolved.emptyInline;
 }
 
-function boundaryNear(layout: ParaLayout, line: number, inline: number): number {
+function boundaryNear(doc: DocLayout, layout: ParaLayout, line: number, inline: number): number {
   const end = lineEndOf(layout, line);
   let boundary = layout.lineStarts[line];
   while (boundary < end) {
     const middle =
-      (inlineOfBoundary(layout, line, boundary) + inlineOfBoundary(layout, line, boundary + 1)) / 2;
+      (inlineOfBoundary(doc, layout, line, boundary) + inlineOfBoundary(doc, layout, line, boundary + 1)) / 2;
     if (inline < middle) break;
     boundary += 1;
   }
@@ -122,7 +122,7 @@ export function caretRect(doc: DocLayout, head: Offset, affinity: Affinity): Log
   const paragraph = doc.paragraphs[pos.para];
   const line = lineOf(paragraph.layout, pos.boundary, affinity);
   return {
-    inline: inlineOfBoundary(paragraph.layout, line, pos.boundary),
+    inline: inlineOfBoundary(doc, paragraph.layout, line, pos.boundary),
     block: lineBlock(doc, paragraph, line),
     inlineSize: CARET_THICKNESS,
     blockSize: doc.resolved.em,
@@ -158,9 +158,9 @@ export function selectionRects(
     for (let line = lineOf(layout, startBoundary, "downstream"); line <= lastLine; line++) {
       const start = Math.max(startBoundary, layout.lineStarts[line]);
       const end = Math.min(endBoundary, layout.lineStarts[line + 1]);
-      const inline = inlineOfBoundary(layout, line, start);
+      const inline = inlineOfBoundary(doc, layout, line, start);
       const newline = para < to.para && line === layout.lineCount - 1 ? newlineSize : 0;
-      const inlineSize = inlineOfBoundary(layout, line, end) + newline - inline;
+      const inlineSize = inlineOfBoundary(doc, layout, line, end) + newline - inline;
       if (inlineSize <= 0) continue;
 
       const block = lineBlock(doc, paragraph, line);
@@ -180,7 +180,7 @@ export function hitTest(doc: DocLayout, point: LogicalPoint): { offset: Offset; 
   const { layout } = paragraph;
   const row = Math.floor((block - paragraph.blockStart) / linePitch);
   const line = Math.min(Math.max(row, 0), layout.lineCount - 1);
-  const boundary = boundaryNear(layout, line, point.inline);
+  const boundary = boundaryNear(doc, layout, line, point.inline);
   return { offset: offsetOfPos(doc, { para, boundary }), affinity: affinityOn(layout, line, boundary) };
 }
 
@@ -249,13 +249,13 @@ export function move(doc: DocLayout, sel: EditorSelection, memory: MotionMemory,
   });
   const lineMotion = (step: -1 | 1): MotionResult => {
     const goalInline =
-      readStamp(memory.goalInline, sel, doc.resolved.hash) ?? inlineOfBoundary(layout, line, pos.boundary);
+      readStamp(memory.goalInline, sel, doc.resolved.hash) ?? inlineOfBoundary(doc, layout, line, pos.boundary);
     const target = lineBeside(doc, pos.para, line, step);
     if (target === null) {
       return { head: offset(step < 0 ? 0 : doc.length), affinity: "downstream", goalInline };
     }
     const targetLayout = doc.paragraphs[target.para].layout;
-    const boundary = boundaryNear(targetLayout, target.line, goalInline);
+    const boundary = boundaryNear(doc, targetLayout, target.line, goalInline);
     return {
       head: offsetOfPos(doc, { para: target.para, boundary }),
       affinity: affinityOn(targetLayout, target.line, boundary),

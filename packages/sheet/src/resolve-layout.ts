@@ -1,5 +1,5 @@
-import { DEFAULT_FONTS, type Direction, type StoneOptions } from "@non-standardworld/stone-engine.js";
-import type { Appearance, TypeChoice } from "./appearance";
+import { DEFAULT_FONTS, type Direction, type StoneOptions, type TextAlign } from "@non-standardworld/stone-engine.js";
+import type { Align, Appearance, TypeChoice } from "./appearance";
 
 /** Blank band on each side of the line, in em of Appearance.size. */
 export const MARGIN_EM = 2;
@@ -13,10 +13,17 @@ export interface LayoutKey {
   readonly fontEpoch: number;
 }
 
+/** The inline position a character-less line gives its caret: where the first character would go. */
+export function emptyLineInline(a: Pick<Appearance, "align">, lineLength: number): number {
+  return EMPTY_LINE_ANCHOR[a.align] * lineLength;
+}
+
 export interface ResolvedLayout {
   readonly key: LayoutKey;
   /** Size of a line box along the block axis, in px. */
   readonly em: number;
+  /** Inline position of the caret on a line with no character, in px. */
+  readonly emptyInline: number;
   /** Distance between consecutive line boxes, in px. */
   readonly linePitch: number;
   /** The band resolveLayout kept free on each side of the line, in px. */
@@ -24,6 +31,16 @@ export interface ResolvedLayout {
   /** Equal for two resolutions exactly when every field above is equal. */
   readonly hash: string;
 }
+
+const TEXT_ALIGN: Readonly<Record<Align, TextAlign>> = {
+  justify: "justify",
+  start: "leading",
+  center: "center",
+  end: "trailing",
+};
+
+/** Where a line with no character puts its caret, as a fraction of the line length. */
+const EMPTY_LINE_ANCHOR: Readonly<Record<Align, number>> = { justify: 0, start: 0, center: 0.5, end: 1 };
 
 function quoted(family: string): string {
   return `"${family.replace(/["\\]/g, "\\$&")}"`;
@@ -51,12 +68,13 @@ export function resolveLayout(
   const available = (a.direction === "lrTb" ? viewport.width : viewport.height) - 2 * margin;
   const cap = (a.direction === "lrTb" ? a.maxInlineEm : a.maxColumnEm) * em;
   const lineHeightScale = 1 + a.lineGap;
+  // Whole em, so full lines end flush.
+  const lineLength = Math.max(1, Math.floor(Math.min(available, cap) / em)) * em;
   const key: LayoutKey = {
     direction: a.direction,
-    // Whole em, so full lines end flush.
-    lineLength: Math.max(1, Math.floor(Math.min(available, cap) / em)) * em,
+    lineLength,
     options: {
-      textAlign: "justify",
+      textAlign: TEXT_ALIGN[a.align],
       punctuationMode: "stone",
       fonts: fontsOf(a.type),
       direction: a.direction,
@@ -67,5 +85,6 @@ export function resolveLayout(
     fontEpoch,
   };
   const linePitch = em * lineHeightScale;
-  return { key, em, linePitch, margin, hash: JSON.stringify([key, em, linePitch, margin]) };
+  const emptyInline = emptyLineInline(a, lineLength);
+  return { key, em, emptyInline, linePitch, margin, hash: JSON.stringify([key, em, emptyInline, linePitch, margin]) };
 }
