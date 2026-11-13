@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -35,6 +35,8 @@ pub enum FileError {
   NotBytes,
   #[error("the chosen path has no file name")]
   NoFileName,
+  #[error("the chosen file has become a symbolic link since it was chosen, so it was left alone")]
+  BecameLink,
   #[error("the file table is full")]
   TableFull,
   #[error("the dialog failed: {0}")]
@@ -57,8 +59,11 @@ pub struct FileTable {
 }
 
 impl FileTable {
-  pub fn register(&self, path: PathBuf) -> Result<FileEntry, FileError> {
-    let name = path.file_name().ok_or(FileError::NoFileName)?.to_string_lossy().into_owned();
+  /// Resolves the chosen path once, here: a link the user picked stands for the file it points to
+  /// now, and later writes never resolve it again.
+  pub fn register(&self, chosen: PathBuf) -> Result<FileEntry, FileError> {
+    let name = chosen.file_name().ok_or(FileError::NoFileName)?.to_string_lossy().into_owned();
+    let path = resolve_chosen(&chosen)?;
     let mut paths = self.lock();
     let id = FileId(u32::try_from(paths.len() + 1).map_err(|_| FileError::TableFull)?);
     paths.insert(id, path);
@@ -74,7 +79,22 @@ impl FileTable {
   }
 }
 
+#[cfg(not(unix))]
+compile_error!("the file handles rely on openat and renameat, so memo builds for unix platforms only");
+
 const TEMP_ATTEMPTS: usize = 16;
+
+fn resolve_chosen(chosen: &Path) -> Result<PathBuf, FileError> {
+  match fs::canonicalize(chosen) {
+    Ok(resolved) => Ok(resolved),
+    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+      let name = chosen.file_name().ok_or(FileError::NoFileName)?;
+      let parent = chosen.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+      Ok(fs::canonicalize(parent)?.join(name))
+    }
+    Err(e) => Err(e.into()),
+  }
+}
 
 fn random_temp_names(target_name: &str) -> impl Iterator<Item = String> + '_ {
   std::iter::repeat_with(move || {
@@ -83,60 +103,82 @@ fn random_temp_names(target_name: &str) -> impl Iterator<Item = String> + '_ {
   })
 }
 
-/// Creates the file exclusively: an existing file or symbolic link at the name is never opened,
-/// followed or truncated, and the next name is tried instead.
-fn create_temp(dir: &Path, names: impl Iterator<Item = String>) -> std::io::Result<(PathBuf, File)> {
-  for name in names.take(TEMP_ATTEMPTS) {
-    let path = dir.join(name);
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-      use std::os::unix::fs::OpenOptionsExt;
-      options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
-    }
-    match options.open(&path) {
-      Ok(file) => return Ok((path, file)),
-      Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
-      Err(e) => return Err(e),
-    }
-  }
-  Err(std::io::Error::new(std::io::ErrorKind::AlreadyExists, "no free temporary file name"))
+fn split(path: &Path) -> Result<(&Path, &std::ffi::OsStr), FileError> {
+  let name = path.file_name().ok_or(FileError::NoFileName)?;
+  let dir = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+  Ok((dir, name))
 }
 
-/// Writes beside the target, flushes to disk, then renames over it, so a crash leaves either the
-/// old file or the new one, never a torn mix. A symbolic link chosen as the target is followed:
-/// the file it points to is replaced and the link stays, as the user picked the link to edit
-/// that file.
-fn write_atomic(target: &Path, bytes: &[u8]) -> std::io::Result<()> {
+fn link_refused(e: rustix::io::Errno) -> FileError {
+  if e == rustix::io::Errno::LOOP {
+    FileError::BecameLink
+  } else {
+    FileError::Io(e.into())
+  }
+}
+
+/// Reads the stored path without following a link at its last component.
+fn read_stored(path: &Path) -> Result<Vec<u8>, FileError> {
+  use rustix::fs::{Mode, OFlags};
+  let fd = rustix::fs::open(path, OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC, Mode::empty()).map_err(link_refused)?;
+  let mut bytes = Vec::new();
+  std::io::Read::read_to_end(&mut File::from(fd), &mut bytes)?;
+  Ok(bytes)
+}
+
+/// Creates the file exclusively in `dir`: an existing file or symbolic link at the name is never
+/// opened, followed or truncated, and the next name is tried instead.
+fn create_temp(dir: &rustix::fd::OwnedFd, names: impl Iterator<Item = String>) -> Result<(String, File), FileError> {
+  use rustix::fs::{Mode, OFlags};
+  for name in names.take(TEMP_ATTEMPTS) {
+    let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    match rustix::fs::openat(dir, name.as_str(), flags, Mode::from_bits_truncate(0o600)) {
+      Ok(fd) => return Ok((name, File::from(fd))),
+      Err(rustix::io::Errno::EXIST) => {}
+      Err(e) => return Err(FileError::Io(e.into())),
+    }
+  }
+  Err(FileError::Io(std::io::Error::new(std::io::ErrorKind::AlreadyExists, "no free temporary file name")))
+}
+
+fn write_atomic(target: &Path, bytes: &[u8]) -> Result<(), FileError> {
   let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
   write_atomic_with(target, bytes, random_temp_names(&name))
 }
 
-fn write_atomic_with(target: &Path, bytes: &[u8], names: impl Iterator<Item = String>) -> std::io::Result<()> {
-  let target = match fs::canonicalize(target) {
-    Ok(resolved) => resolved,
-    Err(e) if e.kind() == std::io::ErrorKind::NotFound => target.to_path_buf(),
-    Err(e) => return Err(e),
+/// Writes a temp file beside the target, flushes it, then renames it over the target, so a crash
+/// leaves the old file or the new one, never a torn mix. Every step is relative to one opened
+/// handle on the parent directory, so the directory cannot be swapped between the check and the
+/// rename. A target that has become a symbolic link is refused; were one swapped in after the
+/// check, the rename replaces the link itself and its target is still untouched.
+fn write_atomic_with(target: &Path, bytes: &[u8], names: impl Iterator<Item = String>) -> Result<(), FileError> {
+  use rustix::fs::{AtFlags, FileType, Mode, OFlags, RawMode};
+  let (dir_path, name) = split(target)?;
+  let dir = rustix::fs::open(dir_path, OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC, Mode::empty()).map_err(link_refused)?;
+  let existing = match rustix::fs::statat(&dir, name, AtFlags::SYMLINK_NOFOLLOW) {
+    Ok(stat) => Some(RawMode::from(stat.st_mode)),
+    Err(rustix::io::Errno::NOENT) => None,
+    Err(e) => return Err(FileError::Io(e.into())),
   };
-  let dir = target.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
-  let (temp, mut file) = create_temp(dir, names)?;
-  let result = (|| {
-    if let Ok(meta) = fs::metadata(&target) {
-      file.set_permissions(meta.permissions())?;
+  if existing.is_some_and(|mode| FileType::from_raw_mode(mode) == FileType::Symlink) {
+    return Err(FileError::BecameLink);
+  }
+  let (temp, mut file) = create_temp(&dir, names)?;
+  let result = (|| -> std::io::Result<()> {
+    if let Some(mode) = existing {
+      rustix::fs::fchmod(&file, Mode::from_raw_mode(mode & 0o7777))?;
     }
     file.write_all(bytes)?;
     file.sync_all()?;
     drop(file);
-    fs::rename(&temp, &target)?;
-    #[cfg(unix)]
-    File::open(dir)?.sync_all()?;
+    rustix::fs::renameat(&dir, temp.as_str(), &dir, name)?;
+    rustix::fs::fsync(&dir)?;
     Ok(())
   })();
   if result.is_err() {
-    let _ = fs::remove_file(&temp);
+    let _ = rustix::fs::unlinkat(&dir, temp.as_str(), AtFlags::empty());
   }
-  result
+  Ok(result?)
 }
 
 fn file_id_from(request: &Request<'_>) -> Result<FileId, FileError> {
@@ -187,7 +229,7 @@ pub async fn pick_save(app: AppHandle, window: WebviewWindow, suggested_name: St
 #[tauri::command]
 pub async fn read_file(table: State<'_, FileTable>, id: FileId) -> Result<Response, FileError> {
   let path = table.path(id)?;
-  let bytes = tauri::async_runtime::spawn_blocking(move || fs::read(path))
+  let bytes = tauri::async_runtime::spawn_blocking(move || read_stored(&path))
     .await
     .map_err(|e| FileError::Io(std::io::Error::other(e)))??;
   Ok(Response::new(bytes))
@@ -278,23 +320,47 @@ mod tests {
     assert_eq!(listing(dir.path()), vec!["occupied"]);
   }
 
-  #[cfg(unix)]
   #[test]
-  fn a_symlinked_target_updates_the_file_it_points_to_and_keeps_the_link() {
+  fn registering_a_link_stores_the_file_it_points_to() {
     let dir = tempfile::tempdir().expect("temp dir");
     let real = dir.path().join("real.txt");
     let link = dir.path().join("link.txt");
     fs::write(&real, b"old").expect("seed");
     std::os::unix::fs::symlink(&real, &link).expect("link");
-    write_atomic(&link, b"new").expect("write");
-    assert!(fs::symlink_metadata(&link).expect("meta").file_type().is_symlink());
+    let table = FileTable::default();
+    let entry = table.register(link.clone()).expect("register");
+    assert_eq!(entry.name, "link.txt");
+    let stored = table.path(entry.id).expect("stored");
+    assert_eq!(stored, fs::canonicalize(&real).expect("canonical"));
+    write_atomic(&stored, b"new").expect("write");
     assert_eq!(fs::read(&real).expect("read"), b"new");
+    assert!(fs::symlink_metadata(&link).expect("meta").file_type().is_symlink());
+  }
+
+  #[test]
+  fn a_stored_path_that_became_a_link_is_refused_and_its_target_left_alone() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let chosen = dir.path().join("chosen.txt");
+    let elsewhere = dir.path().join("elsewhere.txt");
+    fs::write(&chosen, b"mine").expect("seed");
+    fs::write(&elsewhere, b"not mine").expect("seed");
+    let table = FileTable::default();
+    let entry = table.register(chosen.clone()).expect("register");
+    let stored = table.path(entry.id).expect("stored");
+    fs::remove_file(&chosen).expect("remove");
+    std::os::unix::fs::symlink(&elsewhere, &chosen).expect("link");
+    assert!(matches!(write_atomic(&stored, b"redirected"), Err(FileError::BecameLink)));
+    assert!(matches!(read_stored(&stored), Err(FileError::BecameLink)));
+    assert_eq!(fs::read(&elsewhere).expect("read"), b"not mine");
+    assert!(fs::symlink_metadata(&chosen).expect("meta").file_type().is_symlink());
+    assert_eq!(listing(dir.path()), vec!["chosen.txt", "elsewhere.txt"]);
   }
 
   #[test]
   fn unknown_ids_are_refused() {
     let table = FileTable::default();
-    let entry = table.register(PathBuf::from("/tmp/x.txt")).expect("register");
+    let dir = tempfile::tempdir().expect("temp dir");
+    let entry = table.register(dir.path().join("x.txt")).expect("register");
     assert_eq!(entry.name, "x.txt");
     assert!(table.path(entry.id).is_ok());
     assert!(matches!(table.path(FileId(entry.id.0 + 1)), Err(FileError::UnknownId)));

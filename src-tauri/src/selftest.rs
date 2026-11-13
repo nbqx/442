@@ -57,6 +57,17 @@ pub fn plugin<R: Runtime>() -> TauriPlugin<R> {
       let line = serde_json::json!({ "check": "page_load", "event": event, "url": payload.url().as_str(), "label": webview.label() });
       println!("{PREFIX} {line}");
     })
+    .on_event(|_app, event| {
+      let what = match event {
+        tauri::RunEvent::ExitRequested { code, .. } => serde_json::json!({ "check": "exit_requested", "code": code }),
+        tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::CloseRequested { .. }, .. } => {
+          serde_json::json!({ "check": "window_close_requested", "label": label })
+        }
+        tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::Destroyed, .. } => serde_json::json!({ "check": "window_destroyed", "label": label }),
+        _ => return,
+      };
+      println!("{PREFIX} {what}");
+    })
     .build()
 }
 
