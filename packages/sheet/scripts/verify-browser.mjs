@@ -171,6 +171,11 @@ const STATE = `(() => {
   };
 })()`;
 const state = () => evaluate(STATE);
+const sameBox = (rect, box) => near(rect.x, box.x, 0.01) && near(rect.y, box.y, 0.01) && near(rect.width, box.w, 0.01) && near(rect.height, box.h, 0.01);
+const caretRectMatches = async () => {
+  const [rect, { caret }] = [await evaluate("sheet.caretRect()"), await state()];
+  return { ok: sameBox(rect, caret), rect, caret };
+};
 
 const js = (value) => JSON.stringify(value);
 const setText = (text) => evaluate(`sheet.setText(${js(text)})`);
@@ -269,6 +274,8 @@ try {
     check(typed.text === "あいう" && typed.head === 3, "Input.insertText changes handle.text() and leaves the caret after the text", typed);
     check(near(typed.caret.x - before.caret.x, 3 * EM, 1.5) && near(typed.caret.y, before.caret.y), "the caret element moves three em along the line after three characters", [before.caret, typed.caret]);
     check(near(typed.sink.x, typed.caret.x) && near(typed.sink.y, typed.caret.y), "the hidden textarea follows the caret, so an IME window opens beside it", [typed.sink, typed.caret]);
+    const lrTbCaret = await caretRectMatches();
+    check(lrTbCaret.ok, "caretRect() in lrTb is the drawn caret's box in viewport coordinates", lrTbCaret);
     await typeCharacter("a");
     await typeCharacter("b");
     await pressEnter();
@@ -320,6 +327,8 @@ try {
     const start = await state();
     check(start.direction === "tbRl" && start.caret.w > start.caret.h, "in vertical writing the caret is a horizontal bar", start.caret);
     check(near(start.caret.x + start.caret.w, WIDTH - 2 * EM) && near(start.caret.y, (HEIGHT - COLUMN * EM) / 2), "the first column is at the right edge and a 30 em column is centred down the window", start.caret);
+    const tbRlCaret = await caretRectMatches();
+    check(tbRlCaret.ok && tbRlCaret.rect.width > tbRlCaret.rect.height, "caretRect() in tbRl is the drawn horizontal caret bar in viewport coordinates", tbRlCaret);
     await press("ArrowDown");
     const down = await state();
     check(down.head === 1 && near(down.caret.y - start.caret.y, EM, 1.5) && near(down.caret.x, start.caret.x), "tbRl ArrowDown moves one character down the column", down);
@@ -527,6 +536,8 @@ try {
     await frames();
     const end = await state();
     check(end.scrollTop > 10000 && end.caret.y > 0 && end.caret.y + end.caret.h <= HEIGHT, "moving the caret to the end scrolls it into view", end);
+    const scrolledCaret = await caretRectMatches();
+    check(scrolledCaret.ok && scrolledCaret.rect.y > 0 && scrolledCaret.rect.y < HEIGHT, "caretRect() after a 10,000 px scroll is still the caret's place in the viewport", scrolledCaret);
     check(end.paragraphs > 0 && end.paragraphs < paragraphCount / 4, "after the scroll only the paragraphs near the view have elements", end.paragraphs);
     const lastShown = await evaluate(`[...document.querySelectorAll(".mms-para text")].some((node) => node.textContent.includes("399"))`);
     check(lastShown, "the last paragraph is drawn where the caret went");

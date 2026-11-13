@@ -4,4 +4,4 @@ export type { Align, Appearance, FontClass, Punctuation, TypeChoice } from "./ap
 export { range } from "./text";
 export type { Affinity, EditorSelection as SheetSelection, Offset, TextRange } from "./text";
 export { mount } from "./handle";
-export type { MountOptions, SheetChange, SheetHandle, SheetInfo, SuspendToken } from "./handle";
+export type { MountOptions, SheetChange, SheetHandle, SheetInfo, SuspendToken, ViewportRect } from "./handle";

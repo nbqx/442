@@ -9,7 +9,7 @@ import {
   type SinkSelection,
   type Snapshot,
 } from "./edit";
-import { frameOf, pointInDocument, type Frame, type Viewport } from "./frame";
+import { caretInViewport, frameOf, pointInDocument, type Frame, type Viewport } from "./frame";
 import { hitTest, move } from "./geometry";
 import type { MountOptions, SheetChange, SheetHandle, SuspendToken } from "./handle";
 import { EMPTY_HISTORY, nextRedo, nextUndo, reduceHistory, type History, type HistoryEntry } from "./history";
@@ -441,6 +441,11 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
     selection() {
       sync();
       return editorSelection();
+    },
+
+    caretRect() {
+      sync();
+      return caretInViewport(state.doc, frame(), editorSelection(), painter.surfaceOrigin());
     },
 
     setHighlights(ranges, current) {

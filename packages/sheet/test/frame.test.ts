@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { blocksIn, frameOf, paragraphOrigin, pointInDocument, rectOnSurface } from "../src/frame";
+import { blocksIn, caretInViewport, caretOnSurface, frameOf, paragraphOrigin, pointInDocument, rectOnSurface } from "../src/frame";
 import { caretRect, hitTest } from "../src/geometry";
 import { LayoutStore } from "../src/layout-store";
 import { resolveLayout } from "../src/resolve-layout";
@@ -81,5 +81,28 @@ describe("tbRl", () => {
     const origin = paragraphOrigin(frame, doc.paragraphs[0]);
     expect(origin.x + doc.paragraphs[0].layout.lineOrigin).toBe(580);
     expect(origin.y).toBe(100);
+  });
+});
+
+describe("the caret in the viewport", () => {
+  const scrolled = { x: -40, y: -500 };
+
+  test.each(["lrTb", "tbRl"] as const)("in %s it is the drawn caret moved by where the scrolled surface sits", (direction) => {
+    const { doc, frame } = placed(direction, TWO_LINES);
+    for (const [head, affinity] of [[0, "downstream"], [20, "upstream"], [23, "downstream"]] as const) {
+      const selection = { head: offset(head), affinity };
+      const drawn = caretOnSurface(doc, frame, selection);
+      expect(caretInViewport(doc, frame, selection, scrolled)).toEqual({ ...drawn, x: drawn.x - 40, y: drawn.y - 500 });
+    }
+  });
+
+  test("in lrTb it is a one-em bar at the start of the second line after a soft wrap", () => {
+    const { doc, frame } = placed("lrTb", TWO_LINES);
+    expect(caretInViewport(doc, frame, { head: offset(20), affinity: "downstream" }, { x: 0, y: 0 })).toEqual({ x: 200, y: 35, width: 1, height: 10 });
+  });
+
+  test("in tbRl it is a one-em bar across the top of the second column", () => {
+    const { doc, frame } = placed("tbRl", TWO_LINES);
+    expect(caretInViewport(doc, frame, { head: offset(20), affinity: "downstream" }, { x: 10, y: 20 })).toEqual({ x: 565, y: 120, width: 10, height: 1 });
   });
 });

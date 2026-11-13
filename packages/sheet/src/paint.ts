@@ -1,6 +1,6 @@
 import { svgString, type Point, type Rect } from "@non-standardworld/stone-engine.js";
-import { blocksIn, paragraphOrigin, rectOnSurface, type Frame } from "./frame";
-import { caretRect, selectionRects, type LogicalRect } from "./geometry";
+import { blocksIn, caretOnSurface, paragraphOrigin, rectOnSurface, type Frame } from "./frame";
+import { selectionRects, type LogicalRect } from "./geometry";
 import { lastIndexAtMost, type DocLayout, type ParaLayout } from "./layout-store";
 import { CLASS } from "./style";
 import { range, type EditorSelection, type TextRange } from "./text";
@@ -27,6 +27,8 @@ export interface Painter {
   /** Scrolls the caret into view. Returns true when it scrolled. */
   reveal(): boolean;
   pointOnSurface(clientX: number, clientY: number): Point;
+  /** The surface's top-left corner in viewport coordinates. */
+  surfaceOrigin(): Point;
   scrollPosition(): Point;
   scrollTo(position: Point): void;
   destroy(): void;
@@ -155,7 +157,7 @@ export function createPainter(container: HTMLElement): Painter {
         ...composing.map((line) => box(CLASS.composition, frame, underlineOf(view.doc, line))),
       );
 
-      const caretBox = rectOnSurface(frame, caretRect(view.doc, selection.head, selection.affinity));
+      const caretBox = caretOnSurface(view.doc, frame, selection);
       place(caret, caretBox);
       caret.dataset.look = view.caret;
       const here = `${caretBox.x},${caretBox.y},${caretBox.width}`;
@@ -189,6 +191,11 @@ export function createPainter(container: HTMLElement): Painter {
     pointOnSurface(clientX, clientY) {
       const sheet = surface.getBoundingClientRect();
       return { x: clientX - sheet.left, y: clientY - sheet.top };
+    },
+
+    surfaceOrigin() {
+      const sheet = surface.getBoundingClientRect();
+      return { x: sheet.left, y: sheet.top };
     },
 
     scrollPosition() {
