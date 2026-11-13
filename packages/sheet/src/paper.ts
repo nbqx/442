@@ -140,7 +140,7 @@ export function resolveLayout(
           textIndent: 0,
           // Word segmentation would push whole 文節 to the next line and leave runs of empty cells.
           dividesByWords: false,
-          // A two-digit tate-chu-yoko is two cells wide in a one-cell column.
+          // Digits stay rotated like other Latin. With one token per grapheme, stone would otherwise stand each digit upright in its own cell and never pair two.
           allowsTateChuYoko: false,
           fonts: fontsOf(a.type, GLYPH_RATIO),
         },
