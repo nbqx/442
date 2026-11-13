@@ -1226,8 +1226,8 @@ try {
     await click(face.x, face.y);
     await waitFor(`document.activeElement === document.querySelector('.setting[data-id="type"] .drop-filter')`, "the typeface list opens");
     await typeText("Kaku");
-    await waitFor(`[...document.querySelectorAll('.setting[data-id="type"] .drop-option')].some((o) => o.textContent === "Hiragino Kaku Gothic ProN")`, "the filter offers Hiragino Kaku Gothic ProN");
-    const option = await rowCenter('.setting[data-id="type"] .drop-option', "Hiragino Kaku Gothic ProN");
+    await waitFor(`[...document.querySelectorAll('.setting[data-id="type"] .drop-option')].some((o) => o.textContent === "ヒラギノ角ゴ ProN")`, "the filter offers ヒラギノ角ゴ ProN, the Japanese label of Hiragino Kaku Gothic ProN");
+    const option = await rowCenter('.setting[data-id="type"] .drop-option', "ヒラギノ角ゴ ProN");
     await moveTo(option.x, option.y);
     await waitFor(`window.__memoSheet.appearance().type.japanese === "Hiragino Kaku Gothic ProN"`, "pointing at Hiragino Kaku Gothic ProN previews it on the sheet");
     const previewed = await menuFamilies();
@@ -1240,12 +1240,13 @@ try {
     if (singles.length > 0) {
       const single = singles[0];
       await openPanel();
-      await chooseFamily("type", single.split(" ")[0], single);
+      const labels = { "Toppan Bunkyu Mincho": "凸版文久明朝", "Shippori Mincho": "しっぽり明朝", "BIZ UDMincho": "BIZ UDMincho", Klee: "クレー" };
+      await chooseFamily("type", single.split(" ")[0], labels[single]);
       await frames(3);
       check(lead((await menuFamilies()).value) === single, `choosing ${single} sets the panel in it`, await menuFamilies());
       check((await truncated()).length === 0, `no value or box in the panel is cut off in ${single}`, await truncated());
       await shot("panel-single-weight");
-      await chooseFamily("type", "Mincho", "Hiragino Mincho ProN");
+      await chooseFamily("type", "Mincho", "ヒラギノ明朝 ProN");
       await press("Escape");
       await waitFor(allClosed, "Esc closes the panel after the single-weight family");
     }
