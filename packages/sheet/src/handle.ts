@@ -1,4 +1,5 @@
 import type { Appearance } from "./appearance";
+import { mountSheet } from "./editor";
 import type { EditorSelection, Offset, TextRange } from "./text";
 
 export interface MountOptions {
@@ -57,6 +58,7 @@ export interface SheetHandle {
   destroy(): void;
 }
 
-export function mount(_container: HTMLElement, _options: MountOptions): SheetHandle {
-  throw new Error("not implemented");
+/** Throws when the environment has no 2D canvas to measure text with. */
+export function mount(container: HTMLElement, options: MountOptions): SheetHandle {
+  return mountSheet(container, options);
 }

@@ -1,0 +1,519 @@
+import { getSharedCanvasMeasurer } from "@non-standardworld/stone-engine.js";
+import type { Appearance } from "./appearance";
+import {
+  caretAt,
+  deriveEdit,
+  normalizeNewlines,
+  sameSelection,
+  type Edit,
+  type SinkSelection,
+  type Snapshot,
+} from "./edit";
+import { frameOf, pointInDocument, type Frame, type Viewport } from "./frame";
+import { hitTest, move } from "./geometry";
+import type { MountOptions, SheetChange, SheetHandle, SuspendToken } from "./handle";
+import { EMPTY_HISTORY, nextRedo, nextUndo, reduceHistory, type History, type HistoryEntry } from "./history";
+import { actionForKey, type KeyAction, type Platform } from "./keys";
+import { LayoutStore, type DocLayout } from "./layout-store";
+import { createPainter, type CaretLook } from "./paint";
+import { attachPointer } from "./pointer";
+import { resolveLayout } from "./resolve-layout";
+import { createSink } from "./sink";
+import { acquireStyle } from "./style";
+import {
+  offset,
+  range,
+  readStamp,
+  stamp,
+  type Affinity,
+  type EditorSelection,
+  type MotionMemory,
+  type TextRange,
+} from "./text";
+
+/** composing: the IME owns a span of the text. settling: it ended, and the events that trail the end are still due. */
+type Ime =
+  | { readonly phase: "idle" }
+  | { readonly phase: "composing"; readonly before: Snapshot; readonly tail: number }
+  | { readonly phase: "settling"; readonly before: Snapshot; readonly timer: number };
+
+interface Suspension {
+  readonly selection: SinkSelection;
+  readonly scroll: { readonly x: number; readonly y: number };
+}
+
+interface EditorState {
+  /** The sink as of the last sync. Every change is derived by comparing a new reading with it. */
+  readonly snapshot: Snapshot;
+  readonly history: History;
+  readonly ime: Ime;
+  readonly memory: MotionMemory;
+  /** They differ only while a composition holds back a requested change. */
+  readonly appearance: { readonly applied: Appearance; readonly requested: Appearance };
+  readonly viewport: Viewport;
+  readonly fontEpoch: number;
+  readonly doc: DocLayout;
+  readonly highlights: { readonly ranges: readonly TextRange[]; readonly current: number | null };
+  readonly suspended: Suspension | null;
+  /** What listeners have not been told yet, and the animation frame that will tell them. */
+  readonly pending: { readonly change: SheetChange; readonly frame: number } | null;
+}
+
+const NO_MEMORY: MotionMemory = { goalInline: null, affinity: null };
+const WHEEL_LINE_PX = 16;
+
+function platformOf(view: Window): Platform {
+  return /Mac|iPhone|iPad/.test(view.navigator.platform) ? "mac" : "other";
+}
+
+function sameAppearance(a: Appearance, b: Appearance): boolean {
+  return a === b || JSON.stringify(a) === JSON.stringify(b);
+}
+
+export function mountSheet(container: HTMLElement, options: MountOptions): SheetHandle {
+  const measurer = getSharedCanvasMeasurer();
+  if (measurer === null) {
+    throw new Error("@memo/sheet: mount() measures text with a 2D canvas, and this environment has none.");
+  }
+  const { defaultView } = container.ownerDocument;
+  if (defaultView === null) throw new Error("@memo/sheet: mount() needs a container in a document that has a window.");
+  const view: Window = defaultView;
+
+  const lifetime = new AbortController();
+  const { signal } = lifetime;
+  const releaseStyle = acquireStyle(container.ownerDocument);
+  const painter = createPainter(container);
+  const sink = createSink(painter.surface, signal);
+  const store = new LayoutStore(measurer);
+  const platform = platformOf(view);
+  const listeners = new Set<(change: SheetChange) => void>();
+
+  const readViewport = (): Viewport => ({ width: painter.root.clientWidth, height: painter.root.clientHeight });
+
+  sink.reset(normalizeNewlines(options.text));
+  const firstSnapshot = sink.read();
+  const firstViewport = readViewport();
+  let state: EditorState = {
+    snapshot: firstSnapshot,
+    history: EMPTY_HISTORY,
+    ime: { phase: "idle" },
+    memory: NO_MEMORY,
+    appearance: { applied: options.appearance, requested: options.appearance },
+    viewport: firstViewport,
+    fontEpoch: 0,
+    doc: store.place(firstSnapshot.text, resolveLayout(options.appearance, firstViewport, 0)),
+    highlights: { ranges: [], current: null },
+    suspended: null,
+    pending: null,
+  };
+
+  function editorSelection(): EditorSelection {
+    const { start, end, direction } = state.snapshot.selection;
+    const backward = direction === "backward";
+    const ends = { anchor: offset(backward ? end : start), head: offset(backward ? start : end) };
+    return { ...ends, affinity: readStamp(state.memory.affinity, ends, state.doc.resolved.hash) ?? "downstream" };
+  }
+
+  const frame = (): Frame => frameOf(state.doc, state.viewport);
+
+  function caretLook(): CaretLook {
+    const { start, end } = state.snapshot.selection;
+    if (start !== end) return "hidden";
+    return state.suspended !== null || !sink.hasFocus() ? "steady" : "blinking";
+  }
+
+  function compositionRange(): TextRange | null {
+    if (state.ime.phase !== "composing") return null;
+    const start = state.ime.before.selection.start;
+    const end = state.snapshot.text.length - state.ime.tail;
+    return end > start ? range(start, end) : null;
+  }
+
+  function draw(): void {
+    const caret = painter.paint({
+      doc: state.doc,
+      frame: frame(),
+      selection: editorSelection(),
+      highlights: state.highlights,
+      composition: compositionRange(),
+      caret: caretLook(),
+    });
+    // The IME anchors its candidate window to the sink, so it stays put until the composition is over.
+    if (state.ime.phase === "idle") sink.moveTo(caret, state.doc.resolved.em);
+  }
+
+  function announce(change: SheetChange): void {
+    if (!change.text && !change.selection && !change.appearance) return;
+    const earlier = state.pending;
+    const merged: SheetChange =
+      earlier === null
+        ? change
+        : {
+            text: earlier.change.text || change.text,
+            selection: earlier.change.selection || change.selection,
+            appearance: earlier.change.appearance || change.appearance,
+          };
+    const frameId = earlier?.frame ?? view.requestAnimationFrame(flush);
+    state = { ...state, pending: { change: merged, frame: frameId } };
+  }
+
+  function flush(): void {
+    const { pending } = state;
+    if (pending === null) return;
+    state = { ...state, pending: null };
+    for (const listener of [...listeners]) listener(pending.change);
+  }
+
+  /** Makes the layout and the screen match a sink reading. It records nothing. */
+  function commit(now: Snapshot): void {
+    const resolved = resolveLayout(state.appearance.applied, state.viewport, state.fontEpoch);
+    const textChanged = now.text !== state.snapshot.text;
+    const selectionChanged = !sameSelection(now.selection, state.snapshot.selection);
+    const layoutChanged = resolved.hash !== state.doc.resolved.hash;
+    const doc = textChanged || layoutChanged ? store.place(now.text, resolved) : state.doc;
+    state = { ...state, snapshot: now, doc };
+    draw();
+    if ((textChanged || selectionChanged || layoutChanged) && painter.reveal()) draw();
+    announce({ text: textChanged, selection: selectionChanged, appearance: false });
+  }
+
+  function record(edit: Edit, before: SinkSelection, after: SinkSelection, origin: "typing" | "atomic"): void {
+    const entry: HistoryEntry = { ...edit, before, after };
+    state = {
+      ...state,
+      history: reduceHistory(state.history, { type: "record", entry, origin, at: view.performance.now() }),
+    };
+  }
+
+  /**
+   * Every listener ends here. It compares the sink with the last reading, so it does not matter which
+   * event came first or how many times it runs.
+   */
+  function sync(): void {
+    if (signal.aborted) return;
+    const now = sink.read();
+    if (state.ime.phase === "idle") {
+      const before = state.snapshot;
+      const edit = deriveEdit(before, now);
+      if (edit !== null) record(edit, before.selection, now.selection, "typing");
+      else if (!sameSelection(before.selection, now.selection)) {
+        state = { ...state, history: reduceHistory(state.history, { type: "seal" }) };
+      }
+    }
+    commit(now);
+  }
+
+  /** The one path for a change the user did not type: edit(), paste. Always its own history entry. */
+  function replace(start: number, end: number, text: string, caret: "keep" | "after"): void {
+    sync();
+    const before = state.snapshot;
+    const removed = before.text.slice(start, end);
+    sink.write(start, end, text);
+    if (caret === "after") sink.select(caretAt(start + text.length));
+    const now = sink.read();
+    if (removed !== text) record({ start, removed, inserted: text }, before.selection, now.selection, "atomic");
+    commit(now);
+  }
+
+  function travel(direction: "undo" | "redo"): boolean {
+    if (state.ime.phase !== "idle") return false;
+    sync();
+    const entry = direction === "undo" ? nextUndo(state.history) : nextRedo(state.history);
+    if (entry === null) return false;
+    if (direction === "undo") {
+      sink.write(entry.start, entry.start + entry.inserted.length, entry.removed);
+      sink.select(entry.before);
+    } else {
+      sink.write(entry.start, entry.start + entry.removed.length, entry.inserted);
+      sink.select(entry.after);
+    }
+    state = { ...state, history: reduceHistory(state.history, { type: direction }) };
+    commit(sink.read());
+    return true;
+  }
+
+  function setSelection(anchor: number, head: number, affinity: Affinity, goalInline: number | null): void {
+    const direction = head === anchor ? "none" : head < anchor ? "backward" : "forward";
+    sink.select({ start: Math.min(anchor, head), end: Math.max(anchor, head), direction });
+    const ends = { anchor: offset(anchor), head: offset(head) };
+    const key = state.doc.resolved.hash;
+    state = {
+      ...state,
+      memory: {
+        goalInline: goalInline === null ? null : stamp(goalInline, ends, key),
+        affinity: stamp(affinity, ends, key),
+      },
+    };
+    sync();
+  }
+
+  function perform(action: Exclude<KeyAction, { kind: "native" }>): void {
+    switch (action.kind) {
+      case "move": {
+        const selection = editorSelection();
+        const moved = move(state.doc, selection, state.memory, action.motion);
+        setSelection(action.extend ? selection.anchor : moved.head, moved.head, moved.affinity, moved.goalInline);
+        return;
+      }
+      case "collapse": {
+        const { start, end } = state.snapshot.selection;
+        const edge = action.edge === "start" ? start : end;
+        setSelection(edge, edge, "downstream", null);
+        return;
+      }
+      case "undo":
+        travel("undo");
+        return;
+      case "redo":
+        travel("redo");
+        return;
+      case "selectAll":
+        setSelection(0, state.snapshot.text.length, "downstream", null);
+        return;
+      default: {
+        const _exhaustive: never = action;
+        return _exhaustive;
+      }
+    }
+  }
+
+  function applyRequestedAppearance(): void {
+    const { applied, requested } = state.appearance;
+    if (applied === requested) return;
+    state = { ...state, appearance: { applied: requested, requested } };
+    sync();
+    announce({ text: false, selection: false, appearance: true });
+  }
+
+  /** Ends a composition as one history entry, once the events that trail compositionend have run. */
+  function settle(): void {
+    if (state.ime.phase !== "settling") return;
+    const { before, timer } = state.ime;
+    view.clearTimeout(timer);
+    state = { ...state, ime: { phase: "idle" } };
+    const now = sink.read();
+    const edit = deriveEdit(before, now);
+    if (edit !== null) record(edit, before.selection, now.selection, "atomic");
+    commit(now);
+    applyRequestedAppearance();
+  }
+
+  function abandonComposition(): void {
+    if (state.ime.phase === "settling") view.clearTimeout(state.ime.timer);
+    state = { ...state, ime: { phase: "idle" } };
+  }
+
+  sink.on("keydown", (event) => {
+    if (state.ime.phase !== "idle") return;
+    sync();
+    const { start, end } = state.snapshot.selection;
+    const action = actionForKey(
+      {
+        key: event.key,
+        ctrlKey: event.ctrlKey,
+        altKey: event.altKey,
+        shiftKey: event.shiftKey,
+        metaKey: event.metaKey,
+        isComposing: event.isComposing,
+        keyCode: event.keyCode,
+      },
+      { direction: state.appearance.applied.direction, platform, selectionIsEmpty: start === end },
+    );
+    if (action.kind === "native") return;
+    event.preventDefault();
+    perform(action);
+  });
+
+  sink.on("beforeinput", (event) => {
+    // Native undo never runs. An undo asked for some other way than the keys still gets the core's.
+    if (event.inputType === "historyUndo" || event.inputType === "historyRedo") {
+      event.preventDefault();
+      travel(event.inputType === "historyUndo" ? "undo" : "redo");
+      return;
+    }
+    sync();
+  });
+
+  sink.on("input", sync);
+
+  sink.on("compositionstart", () => {
+    settle();
+    sync();
+    const { text, selection } = state.snapshot;
+    state = { ...state, ime: { phase: "composing", before: state.snapshot, tail: text.length - selection.end } };
+    sync();
+  });
+
+  sink.on("compositionupdate", sync);
+
+  sink.on("compositionend", () => {
+    if (state.ime.phase !== "composing") return;
+    // WebKit can deliver the committed text after compositionend, so the entry is recorded one task later.
+    const timer = view.setTimeout(settle, 0);
+    state = { ...state, ime: { phase: "settling", before: state.ime.before, timer } };
+    sync();
+  });
+
+  sink.on("paste", (event) => {
+    if (state.ime.phase !== "idle" || event.clipboardData === null) return;
+    event.preventDefault();
+    const pasted = normalizeNewlines(event.clipboardData.getData("text/plain"));
+    const { start, end } = sink.read().selection;
+    replace(start, end, pasted, "after");
+  });
+
+  sink.on("focus", sync);
+  sink.on("blur", sync);
+  sink.onSelectionChange(sync);
+
+  painter.scroller.addEventListener("scroll", draw, { signal });
+
+  painter.scroller.addEventListener(
+    "wheel",
+    (event) => {
+      const vertical = Math.abs(event.deltaY) > Math.abs(event.deltaX);
+      if (state.appearance.applied.direction !== "tbRl" || !vertical || event.ctrlKey) return;
+      event.preventDefault();
+      const px = event.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? event.deltaY : event.deltaY * WHEEL_LINE_PX;
+      painter.scroller.scrollLeft -= px;
+    },
+    { signal, passive: false },
+  );
+
+  attachPointer(
+    {
+      target: painter.scroller,
+      platform,
+      text: () => state.snapshot.text,
+      selection: editorSelection,
+      hit: (clientX, clientY) =>
+        hitTest(state.doc, pointInDocument(frame(), painter.pointOnSurface(clientX, clientY))),
+      select: (anchor, head, affinity) => setSelection(anchor, head, affinity, null),
+      focus: () => sink.focus(),
+    },
+    signal,
+  );
+
+  const resizeObserver = new ResizeObserver(() => {
+    state = { ...state, viewport: readViewport() };
+    sync();
+  });
+  resizeObserver.observe(container);
+
+  container.ownerDocument.fonts.addEventListener(
+    "loadingdone",
+    () => {
+      measurer.invalidate();
+      state = { ...state, fontEpoch: state.fontEpoch + 1 };
+      sync();
+    },
+    { signal },
+  );
+
+  draw();
+
+  return {
+    text: () => sink.read().text,
+
+    setText(text) {
+      abandonComposition();
+      sink.reset(normalizeNewlines(text));
+      state = { ...state, history: EMPTY_HISTORY, memory: NO_MEMORY };
+      commit(sink.read());
+    },
+
+    edit(target, replacement) {
+      if (state.ime.phase !== "idle") return false;
+      const length = sink.read().text.length;
+      replace(Math.min(target.start, length), Math.min(target.end, length), normalizeNewlines(replacement), "keep");
+      return true;
+    },
+
+    select(target, opts) {
+      if (state.ime.phase !== "idle") return;
+      const length = sink.read().text.length;
+      const start = Math.min(target.start, length);
+      const end = Math.min(target.end, length);
+      if (opts?.backward === true) setSelection(end, start, "downstream", null);
+      else setSelection(start, end, "downstream", null);
+    },
+
+    selection() {
+      sync();
+      return editorSelection();
+    },
+
+    setHighlights(ranges, current) {
+      state = { ...state, highlights: { ranges, current: current ?? null } };
+      draw();
+    },
+
+    appearance: () => state.appearance.requested,
+
+    setAppearance(appearance) {
+      if (sameAppearance(appearance, state.appearance.requested)) return;
+      state = { ...state, appearance: { applied: state.appearance.applied, requested: appearance } };
+      if (state.ime.phase === "idle") applyRequestedAppearance();
+    },
+
+    undo: () => travel("undo"),
+    redo: () => travel("redo"),
+
+    suspend(): SuspendToken {
+      sync();
+      const captured: Suspension = { selection: state.snapshot.selection, scroll: painter.scrollPosition() };
+      state = { ...state, suspended: captured };
+      draw();
+      return {
+        start: offset(captured.selection.start),
+        end: offset(captured.selection.end),
+        resume() {
+          if (signal.aborted) return;
+          sink.focus();
+          if (state.suspended !== captured) return;
+          state = { ...state, suspended: null };
+          sync();
+          const current = state.snapshot.selection;
+          const untouched = current.start === captured.selection.start && current.end === captured.selection.end;
+          if (!untouched) return;
+          sink.select(captured.selection);
+          sync();
+          painter.scrollTo(captured.scroll);
+          draw();
+        },
+      };
+    },
+
+    info() {
+      const idle = state.ime.phase === "idle";
+      return {
+        canUndo: idle && nextUndo(state.history) !== null,
+        canRedo: idle && nextRedo(state.history) !== null,
+        composing: !idle,
+      };
+    },
+
+    onChange(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+
+    focus() {
+      sink.focus();
+      sync();
+    },
+
+    destroy() {
+      if (signal.aborted) return;
+      if (state.pending !== null) view.cancelAnimationFrame(state.pending.frame);
+      abandonComposition();
+      lifetime.abort();
+      resizeObserver.disconnect();
+      listeners.clear();
+      painter.destroy();
+      releaseStyle();
+    },
+  };
+}

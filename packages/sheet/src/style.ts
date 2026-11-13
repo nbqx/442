@@ -1,0 +1,66 @@
+/** Every class the sheet puts in the DOM. The prefix keeps the one injected stylesheet out of the host page's way. */
+export const CLASS = {
+  root: "mms-root",
+  scroller: "mms-scroller",
+  surface: "mms-surface",
+  layer: "mms-layer",
+  text: "mms-text",
+  paragraph: "mms-para",
+  svg: "mms-svg",
+  highlight: "mms-highlight",
+  currentHighlight: "mms-highlight-current",
+  selection: "mms-selection",
+  composition: "mms-composition",
+  caret: "mms-caret",
+  sink: "mms-sink",
+} as const;
+
+export const PAPER = "#ffffff";
+export const INK = "#1a1a1a";
+
+const CSS = `
+.${CLASS.root}{position:relative;width:100%;height:100%;overflow:hidden;background:${PAPER};color:${INK};cursor:text}
+.${CLASS.root}[data-direction="tbRl"]{cursor:vertical-text}
+.${CLASS.scroller}{position:absolute;inset:0;overflow-x:hidden;overflow-y:auto;scrollbar-width:none;overscroll-behavior:contain}
+.${CLASS.scroller}::-webkit-scrollbar{display:none}
+.${CLASS.root}[data-direction="tbRl"] .${CLASS.scroller}{direction:rtl;overflow-x:auto;overflow-y:hidden}
+.${CLASS.surface}{position:relative;direction:ltr;overflow:hidden}
+.${CLASS.layer}{position:absolute;inset:0;pointer-events:none}
+.${CLASS.text}{user-select:none;-webkit-user-select:none}
+.${CLASS.paragraph}{position:absolute}
+.${CLASS.highlight},.${CLASS.selection},.${CLASS.composition},.${CLASS.caret}{position:absolute}
+.${CLASS.highlight}{background:rgba(26,26,26,.08)}
+.${CLASS.currentHighlight}{background:rgba(26,26,26,.08);box-shadow:inset 0 0 0 1px ${INK}}
+.${CLASS.selection}{background:rgba(26,26,26,.16)}
+.${CLASS.composition}{background:${INK}}
+.${CLASS.caret}{background:${INK}}
+.${CLASS.caret}[data-look="hidden"]{visibility:hidden}
+.${CLASS.caret}[data-look="blinking"][data-beat="a"]{animation:mms-blink-a 1.06s steps(1) infinite}
+.${CLASS.caret}[data-look="blinking"][data-beat="b"]{animation:mms-blink-b 1.06s steps(1) infinite}
+@keyframes mms-blink-a{0%{opacity:1}50%{opacity:0}}
+@keyframes mms-blink-b{0%{opacity:1}50%{opacity:0}}
+.${CLASS.sink}{position:absolute;box-sizing:content-box;width:1em;height:1em;margin:0;padding:0;border:0;outline:0;resize:none;overflow:hidden;opacity:0;background:transparent;color:transparent;caret-color:transparent;font-family:inherit;line-height:1;white-space:pre;pointer-events:none}
+.${CLASS.sink}::selection{background:transparent;color:transparent}
+.${CLASS.root}[data-direction="tbRl"] .${CLASS.sink}{writing-mode:vertical-rl}
+`;
+
+const STYLE_ATTRIBUTE = "data-memo-sheet";
+
+const users = new WeakMap<Document, number>();
+
+/** Adds the stylesheet for the first sheet in a document and removes it with the last. Returns the release. */
+export function acquireStyle(doc: Document): () => void {
+  const count = users.get(doc) ?? 0;
+  if (count === 0) {
+    const style = doc.createElement("style");
+    style.setAttribute(STYLE_ATTRIBUTE, "");
+    style.textContent = CSS;
+    doc.head.appendChild(style);
+  }
+  users.set(doc, count + 1);
+  return () => {
+    const left = (users.get(doc) ?? 1) - 1;
+    users.set(doc, left);
+    if (left === 0) doc.head.querySelector(`style[${STYLE_ATTRIBUTE}]`)?.remove();
+  };
+}

@@ -1,0 +1,207 @@
+import { svgString, type Point, type Rect } from "@non-standardworld/stone-engine.js";
+import { blocksIn, paragraphOrigin, rectOnSurface, type Frame } from "./frame";
+import { caretRect, selectionRects, type LogicalRect } from "./geometry";
+import { lastIndexAtMost, type DocLayout, type ParaLayout } from "./layout-store";
+import { CLASS } from "./style";
+import { range, type EditorSelection, type TextRange } from "./text";
+
+export type CaretLook = "blinking" | "steady" | "hidden";
+
+/** Everything on screen, as one value. paint() makes the DOM match it. */
+export interface View {
+  readonly doc: DocLayout;
+  readonly frame: Frame;
+  readonly selection: EditorSelection;
+  readonly highlights: { readonly ranges: readonly TextRange[]; readonly current: number | null };
+  readonly composition: TextRange | null;
+  readonly caret: CaretLook;
+}
+
+export interface Painter {
+  readonly root: HTMLElement;
+  readonly scroller: HTMLElement;
+  /** The scrolled element every layer and the sink are positioned in. */
+  readonly surface: HTMLElement;
+  /** Returns where the caret was drawn, in surface coordinates. */
+  paint(view: View): Rect;
+  /** Scrolls the caret into view. Returns true when it scrolled. */
+  reveal(): boolean;
+  pointOnSurface(clientX: number, clientY: number): Point;
+  scrollPosition(): Point;
+  scrollTo(position: Point): void;
+  destroy(): void;
+}
+
+const COMPOSITION_THICKNESS = 1.5;
+const COMPOSITION_OFFSET = 1;
+
+/** The only string that becomes markup. stone escapes the text and every attribute value, font families included. */
+export function paragraphMarkup(layout: ParaLayout): string {
+  return svgString(layout.ctx, { className: CLASS.svg });
+}
+
+function place(element: HTMLElement, rect: Rect): void {
+  element.style.left = `${rect.x}px`;
+  element.style.top = `${rect.y}px`;
+  element.style.width = `${rect.width}px`;
+  element.style.height = `${rect.height}px`;
+}
+
+/** The line a composition is underlined with: under the line in lrTb, to the right of the column in tbRl. */
+function underlineOf(doc: DocLayout, line: LogicalRect): LogicalRect {
+  const lineBoxEnd = line.block + line.blockSize;
+  const block =
+    doc.resolved.key.direction === "lrTb"
+      ? lineBoxEnd + COMPOSITION_OFFSET
+      : lineBoxEnd - doc.resolved.em - COMPOSITION_OFFSET - COMPOSITION_THICKNESS;
+  return { inline: line.inline, inlineSize: line.inlineSize, block, blockSize: COMPOSITION_THICKNESS };
+}
+
+export function createPainter(container: HTMLElement): Painter {
+  const doc = container.ownerDocument;
+  const make = (...classes: string[]): HTMLDivElement => {
+    const element = doc.createElement("div");
+    element.className = classes.join(" ");
+    return element;
+  };
+
+  const root = make(CLASS.root);
+  const scroller = make(CLASS.scroller);
+  const surface = make(CLASS.surface);
+  const marks = make(CLASS.layer);
+  const text = make(CLASS.layer, CLASS.text);
+  const composition = make(CLASS.layer);
+  const caret = make(CLASS.caret);
+  surface.append(marks, text, composition, caret);
+  scroller.appendChild(surface);
+  root.appendChild(scroller);
+  container.appendChild(root);
+
+  let paragraphs = new Map<ParaLayout, HTMLElement[]>();
+  let caretPlace = "";
+  let revealPadding = 0;
+
+  const box = (className: string, frame: Frame, rect: LogicalRect): HTMLElement => {
+    const element = make(className);
+    place(element, rectOnSurface(frame, rect));
+    return element;
+  };
+
+  function shownBlocks(frame: Frame): { from: number; to: number } {
+    const window = scroller.getBoundingClientRect();
+    const sheet = surface.getBoundingClientRect();
+    return blocksIn(frame, {
+      x: window.left - sheet.left - window.width,
+      y: window.top - sheet.top - window.height,
+      width: 3 * window.width,
+      height: 3 * window.height,
+    });
+  }
+
+  function paintParagraphs(view: View, shown: { from: number; to: number }): void {
+    const placed = view.doc.paragraphs;
+    const next = new Map<ParaLayout, HTMLElement[]>();
+    const first = lastIndexAtMost(placed.length, (i) => placed[i].blockStart, shown.from);
+    for (let i = first; i < placed.length && placed[i].blockStart <= shown.to; i++) {
+      const paragraph = placed[i];
+      const { layout } = paragraph;
+      if (layout.text === "") continue;
+
+      let element = paragraphs.get(layout)?.pop();
+      if (element === undefined) {
+        element = make(CLASS.paragraph);
+        element.innerHTML = paragraphMarkup(layout);
+        text.appendChild(element);
+      }
+      const origin = paragraphOrigin(view.frame, paragraph);
+      element.style.left = `${origin.x}px`;
+      element.style.top = `${origin.y}px`;
+
+      const sharing = next.get(layout);
+      if (sharing === undefined) next.set(layout, [element]);
+      else sharing.push(element);
+    }
+    for (const unused of paragraphs.values()) for (const element of unused) element.remove();
+    paragraphs = next;
+  }
+
+  return {
+    root,
+    scroller,
+    surface,
+
+    paint(view) {
+      const { frame, selection } = view;
+      root.dataset.direction = view.doc.resolved.key.direction;
+      surface.style.width = `${frame.width}px`;
+      surface.style.height = `${frame.height}px`;
+
+      const shown = shownBlocks(frame);
+      paintParagraphs(view, shown);
+
+      const { ranges, current } = view.highlights;
+      const highlights = ranges.flatMap((highlighted, i) =>
+        selectionRects(view.doc, highlighted, shown).map((rect) =>
+          box(i === current ? CLASS.currentHighlight : CLASS.highlight, frame, rect),
+        ),
+      );
+      const selected = selectionRects(view.doc, range(selection.anchor, selection.head), shown).map((rect) =>
+        box(CLASS.selection, frame, rect),
+      );
+      marks.replaceChildren(...highlights, ...selected);
+
+      const composing = view.composition === null ? [] : selectionRects(view.doc, view.composition, shown);
+      composition.replaceChildren(
+        ...composing.map((line) => box(CLASS.composition, frame, underlineOf(view.doc, line))),
+      );
+
+      const caretBox = rectOnSurface(frame, caretRect(view.doc, selection.head, selection.affinity));
+      place(caret, caretBox);
+      caret.dataset.look = view.caret;
+      const here = `${caretBox.x},${caretBox.y},${caretBox.width}`;
+      if (here !== caretPlace) {
+        // A different animation name restarts the blink, so the caret is solid right after it moves.
+        caret.dataset.beat = caret.dataset.beat === "a" ? "b" : "a";
+        caretPlace = here;
+      }
+      revealPadding = view.doc.resolved.em;
+      return caretBox;
+    },
+
+    reveal() {
+      const window = scroller.getBoundingClientRect();
+      const at = caret.getBoundingClientRect();
+      const padX = Math.min(revealPadding, window.width / 4);
+      const padY = Math.min(revealPadding, window.height / 4);
+      const short = (low: number, high: number, from: number, to: number, pad: number): number => {
+        if (low < from + pad) return low - from - pad;
+        if (high > to - pad) return high - to + pad;
+        return 0;
+      };
+      const dx = short(at.left, at.right, window.left, window.right, padX);
+      const dy = short(at.top, at.bottom, window.top, window.bottom, padY);
+      if (dx === 0 && dy === 0) return false;
+      const before = { left: scroller.scrollLeft, top: scroller.scrollTop };
+      scroller.scrollBy(dx, dy);
+      return scroller.scrollLeft !== before.left || scroller.scrollTop !== before.top;
+    },
+
+    pointOnSurface(clientX, clientY) {
+      const sheet = surface.getBoundingClientRect();
+      return { x: clientX - sheet.left, y: clientY - sheet.top };
+    },
+
+    scrollPosition() {
+      return { x: scroller.scrollLeft, y: scroller.scrollTop };
+    },
+
+    scrollTo(position) {
+      scroller.scrollLeft = position.x;
+      scroller.scrollTop = position.y;
+    },
+
+    destroy() {
+      root.remove();
+    },
+  };
+}
