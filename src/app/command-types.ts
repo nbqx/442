@@ -1,0 +1,64 @@
+import type { Host } from "../host/types";
+import type { Appearance } from "./appearance";
+import type { DocumentSession } from "./document";
+import type { Sheet } from "./sheet";
+import type { SettingsStore } from "./settings";
+
+export interface Ui {
+  openMenu(node?: Branch | Prompt): void;
+}
+
+export interface AppContext {
+  readonly sheet: Sheet;
+  readonly host: Host;
+  readonly settings: SettingsStore;
+  readonly doc: DocumentSession;
+  readonly ui: Ui;
+}
+
+interface NodeBase {
+  readonly id: string;
+  readonly label: string;
+  readonly keywords?: readonly string[];
+  /** Registered globally by deriveShortcuts. */
+  readonly shortcut?: string;
+  /** Shown as a pale hint only; the key belongs to the core. */
+  readonly hint?: string;
+  readonly hidden?: boolean;
+  readonly checked?: (app: AppContext) => boolean;
+}
+
+export interface Leaf extends NodeBase {
+  readonly kind: "leaf";
+  run(app: AppContext): void | Promise<void>;
+  /** Applies a trial and returns the function that undoes it. */
+  readonly preview?: (app: AppContext) => () => void;
+}
+
+export interface Branch extends NodeBase {
+  readonly kind: "branch";
+  readonly children: readonly CommandNode[] | ((app: AppContext) => readonly CommandNode[] | Promise<readonly CommandNode[]>);
+}
+
+export interface PromptStatus {
+  readonly message?: string;
+}
+
+export interface PromptSession {
+  input(values: Readonly<Record<string, string>>): PromptStatus;
+  submit(values: Readonly<Record<string, string>>, opts: { readonly back: boolean; readonly alt: boolean }): PromptStatus | "close";
+  /** Esc: undo what the session did to the sheet's view. */
+  cancel(): void;
+  /** Left for any other reason: keep the result, drop transient painting. */
+  finish(): void;
+}
+
+export interface Prompt extends NodeBase {
+  readonly kind: "prompt";
+  readonly fields: readonly { readonly name: string; readonly placeholder: string }[];
+  start(app: AppContext): PromptSession;
+}
+
+export type CommandNode = Leaf | Branch | Prompt;
+
+export type { Appearance };

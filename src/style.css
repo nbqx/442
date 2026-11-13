@@ -1,0 +1,26 @@
+:root { --paper: #ffffff; --ink: #1a1a1a; --pale: #9a9a9a; --hair: #d4d4d4; }
+html, body { margin: 0; height: 100%; background: var(--paper); color: var(--ink); }
+#sheet { position: fixed; inset: 0; background: var(--paper); }
+
+.menu {
+  position: fixed; z-index: 10; box-sizing: border-box; width: 280px; max-height: min(70vh, 480px);
+  display: flex; flex-direction: column; background: var(--paper); color: var(--ink);
+  border: 1px solid var(--hair); font-size: 14px; line-height: 1.5; user-select: none;
+}
+.menu[hidden] { display: none; }
+.menu-crumb { padding: 6px 12px 0; color: var(--pale); font-size: 12px; min-height: 18px; }
+.menu-filter, .menu-field {
+  box-sizing: border-box; width: 100%; margin: 0; padding: 6px 12px; border: 0; border-bottom: 1px solid var(--hair);
+  outline: none; background: transparent; color: var(--ink); font: inherit; user-select: text;
+}
+.menu-filter::placeholder, .menu-field::placeholder { color: var(--pale); }
+.menu-list { list-style: none; margin: 0; padding: 0; overflow-y: auto; }
+.menu-row {
+  display: flex; justify-content: space-between; gap: 12px; padding: 3px 12px 3px 10px;
+  border-left: 2px solid transparent; cursor: default;
+}
+.menu-row[aria-selected="true"] { border-left-color: var(--ink); }
+.menu-row[data-checked="true"] .menu-label { font-weight: 700; }
+.menu-hint { color: var(--pale); white-space: nowrap; }
+.menu-note { padding: 4px 12px; color: var(--pale); }
+.menu-status { padding: 4px 12px; color: var(--pale); font-size: 12px; min-height: 18px; }

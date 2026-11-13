@@ -1,0 +1,72 @@
+import { range } from "@memo/sheet";
+import { DEFAULT_APPEARANCE, type Appearance } from "../src/app/appearance";
+import type { AppContext } from "../src/app/command-types";
+import type { DocumentSession } from "../src/app/document";
+import { loadSettings, settingsStore, type SettingsStorage } from "../src/app/settings";
+import type { Sheet } from "../src/app/sheet";
+import type { Host } from "../src/host/types";
+
+export interface StubSheet extends Sheet {
+  readonly edits: { start: number; end: number; replacement: string }[];
+  readonly appearanceCalls: Appearance[];
+}
+
+export function stubSheet(initialText = ""): StubSheet {
+  let text = initialText;
+  let appearance = DEFAULT_APPEARANCE;
+  const edits: StubSheet["edits"] = [];
+  const appearanceCalls: Appearance[] = [];
+  return {
+    edits,
+    appearanceCalls,
+    text: () => text,
+    setText: (t) => void (text = t),
+    edit(r, replacement) {
+      edits.push({ start: r.start, end: r.end, replacement });
+      text = text.slice(0, r.start) + replacement + text.slice(r.end);
+      return true;
+    },
+    select: () => undefined,
+    selection: () => ({ anchor: range(0, 0).start, head: range(0, 0).start, affinity: "downstream" }),
+    setHighlights: () => undefined,
+    appearance: () => appearance,
+    setAppearance(a) {
+      appearance = a;
+      appearanceCalls.push(a);
+    },
+    undo: () => false,
+    redo: () => false,
+    suspend: () => ({ start: range(0, 0).start, end: range(0, 0).end, resume: () => undefined }),
+    info: () => ({ canUndo: false, canRedo: false, composing: false }),
+    onChange: () => () => undefined,
+    focus: () => undefined,
+    destroy: () => undefined,
+  };
+}
+
+export function memoryStorage(): SettingsStorage & { readonly data: Map<string, string> } {
+  const data = new Map<string, string>();
+  return { data, getItem: (k) => data.get(k) ?? null, setItem: (k, v) => void data.set(k, v) };
+}
+
+export function stubApp(host: Partial<Host> = {}): { app: AppContext; sheet: StubSheet; storage: ReturnType<typeof memoryStorage> } {
+  const sheet = stubSheet();
+  const storage = memoryStorage();
+  const settings = settingsStore(loadSettings(storage), sheet, storage);
+  const doc: DocumentSession = {
+    newDoc: () => undefined,
+    open: async () => undefined,
+    save: async () => undefined,
+    saveAs: async () => undefined,
+    isDirty: () => false,
+    adoptUnsaved: () => undefined,
+    title: () => "",
+  };
+  const fullHost: Host = {
+    kind: "browser",
+    files: { open: async () => null, save: async () => null, saveAs: async () => null },
+    fonts: { list: async () => ({ families: [], source: "system" }), has: () => false },
+    ...host,
+  };
+  return { app: { sheet, host: fullHost, settings, doc, ui: { openMenu: () => undefined } }, sheet, storage };
+}
