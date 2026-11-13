@@ -99,9 +99,9 @@ export interface SheetHandle {
   /** Lines and labels drawn beside ranges, in the gap between lines. They take no space in the text. */
   setMarks(marks: readonly SideMark[]): void;
   /**
-   * The line boxes of a range in viewport (client) coordinates, one per visual line, for the text as
-   * last drawn. An empty range gives one box of no length at its position. Read it from onPaint to
-   * keep something beside the text.
+   * The line boxes of a range in viewport (client) coordinates, one per visual line, as the sheet
+   * last drew them: it reads no layout, so many ranges cost little. An empty range gives one box of
+   * no length at its position. Read it from onPaint to keep something beside the text.
    */
   rangeRects(range: TextRange): ViewportRect[];
   /** Scrolls across the lines by `delta` px toward the end of the text: down in lrTb, left in tbRl. */

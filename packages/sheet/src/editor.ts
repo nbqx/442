@@ -1,4 +1,4 @@
-import { getSharedCanvasMeasurer } from "@non-standardworld/stone-engine.js";
+import { getSharedCanvasMeasurer, type Point } from "@non-standardworld/stone-engine.js";
 import type { Appearance } from "./appearance";
 import {
   caretAt,
@@ -16,10 +16,9 @@ import { EMPTY_HISTORY, nextRedo, nextUndo, reduceHistory, type History, type Hi
 import { IME_KEY_CODE, actionForKey, type KeyAction, type Platform } from "./keys";
 import { LayoutStore, isFresh, paragraphsIn, posOfOffset, type DocLayout } from "./layout-store";
 import type { SideMark } from "./marks";
-import { createPainter, type CaretLook } from "./paint";
+import { createPainter, type CaretLook, type View } from "./paint";
 import { attachPointer } from "./pointer";
-import { canvasFaceProbe } from "./canvas-probe";
-import { latinPairs } from "./latin";
+import { documentFonts } from "./document-fonts";
 import { resolveLayout, type ResolvedLayout } from "./resolve-layout";
 import { createSink, sinkPlace } from "./sink";
 import { acquireStyle } from "./style";
@@ -68,6 +67,28 @@ interface EditorState {
   readonly refining: number | null;
 }
 
+type Drawing = Omit<View, "frame"> & {
+  readonly viewport: Viewport;
+  /** The sink is moved to the caret only outside a composition. */
+  readonly sinkFollows: boolean;
+};
+
+function sameDrawing(a: Drawing, b: Drawing): boolean {
+  return (
+    a.doc === b.doc &&
+    a.viewport === b.viewport &&
+    a.highlights === b.highlights &&
+    a.marks === b.marks &&
+    a.caret === b.caret &&
+    a.sinkFollows === b.sinkFollows &&
+    a.selection.anchor === b.selection.anchor &&
+    a.selection.head === b.selection.head &&
+    a.selection.affinity === b.selection.affinity &&
+    a.composition?.start === b.composition?.start &&
+    a.composition?.end === b.composition?.end
+  );
+}
+
 const NO_MEMORY: MotionMemory = { goalInline: null, affinity: null };
 const WHEEL_LINE_PX = 16;
 /** Stand-ins wait until the key has held this long, so a value being dragged is not slowed by layout it will discard. */
@@ -92,12 +113,11 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
   const { defaultView } = container.ownerDocument;
   if (defaultView === null) throw new Error("@memo/sheet: mount() needs a container in a document that has a window.");
   const view: Window = defaultView;
-  const probe = canvasFaceProbe(container.ownerDocument);
-  if (probe === null) throw new Error("@memo/sheet: mount() pairs Latin type by drawing it on a 2D canvas, and this environment has none.");
-  const pairs = latinPairs(probe);
-  /** Pairing measures only for a type or font epoch it has not seen, so typing and dragging a number hit its cache. */
+  const fonts = documentFonts(container.ownerDocument);
+  if (fonts === null) throw new Error("@memo/sheet: mount() pairs Latin type by drawing it on a 2D canvas, and this environment has none.");
+  /** Pairing measures only for a type or font epoch no sheet in the document has seen, so typing, dragging a number and mounting another sheet hit its cache. */
   const resolve = (a: Appearance, viewport: Viewport, fontEpoch: number): ResolvedLayout =>
-    resolveLayout(a, viewport, fontEpoch, pairs.get(a.type, fontEpoch));
+    resolveLayout(a, viewport, fontEpoch, fonts.pairs.get(a.type, fontEpoch));
 
   const lifetime = new AbortController();
   const { signal } = lifetime;
@@ -121,6 +141,8 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
   let nextEntry = 1;
   /** True while listeners run that are followed by a draw, or that a draw called. */
   let quiet = false;
+  /** The last drawing, and where it put the surface in the viewport. */
+  let drawn: { readonly view: Drawing; readonly frame: Frame; readonly origin: Point } | null = null;
 
   const readViewport = (): Viewport => ({ width: painter.root.clientWidth, height: painter.root.clientHeight });
 
@@ -134,8 +156,8 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
     memory: NO_MEMORY,
     appearance: { applied: options.appearance, requested: options.appearance },
     viewport: firstViewport,
-    fontEpoch: 0,
-    doc: store.place(firstSnapshot.text, resolve(options.appearance, firstViewport, 0)),
+    fontEpoch: fonts.epoch(),
+    doc: store.place(firstSnapshot.text, resolve(options.appearance, firstViewport, fonts.epoch())),
     highlights: { ranges: [], current: null },
     marks: [],
     suspended: null,
@@ -167,16 +189,25 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
     return end > start ? range(start, end) : null;
   }
 
-  function draw(): void {
-    const { caret, visible } = painter.paint({
+  /** What decides a drawing, besides where the window is scrolled to. */
+  function drawing(): Drawing {
+    return {
       doc: state.doc,
-      frame: frame(),
+      viewport: state.viewport,
       selection: editorSelection(),
       highlights: state.highlights,
       marks: state.marks,
       composition: compositionRange(),
       caret: caretLook(),
-    });
+      sinkFollows: state.ime.phase === "idle",
+    };
+  }
+
+  function draw(): void {
+    const view = drawing();
+    const at = frame();
+    const { caret, visible, origin } = painter.paint({ ...view, frame: at });
+    drawn = { view, frame: at, origin };
     // The IME anchors its candidate window to the sink, so it stays put until the composition is over.
     if (state.ime.phase === "idle") {
       const { key, em, linePitch } = state.doc.resolved;
@@ -292,6 +323,11 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
     draw();
   }
 
+  /** One keystroke reaches sync() through several events. Only the first finds anything to draw. */
+  function drawIfChanged(): void {
+    if (drawn === null || !sameDrawing(drawn.view, drawing())) draw();
+  }
+
   /** Geometry that can reach any paragraph, such as a motion, needs every paragraph laid out for the key. */
   function completeLayout(): void {
     if (state.doc.stale === 0) return;
@@ -313,7 +349,8 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
     state = { ...state, snapshot: now, doc: placed.doc };
     reportEdits();
     if (textChanged || layoutChanged) scheduleRefine(REFINE_DELAY_MS);
-    keepView(placed.shift);
+    if (placed.shift !== 0) keepView(placed.shift);
+    else drawIfChanged();
     if ((textChanged || selectionChanged || layoutChanged) && painter.reveal()) draw();
     announce({ text: textChanged, selection: selectionChanged, appearance: false });
   }
@@ -578,7 +615,7 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
     "loadingdone",
     () => {
       measurer.invalidate();
-      state = { ...state, fontEpoch: state.fontEpoch + 1 };
+      state = { ...state, fontEpoch: fonts.epoch() };
       sync();
     },
     { signal },
@@ -639,9 +676,9 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
     },
 
     rangeRects(target) {
-      const origin = painter.surfaceOrigin();
-      const at = frame();
-      return lineBoxes(state.doc, target, ALL_BLOCKS).map((box) => {
+      if (drawn === null) return [];
+      const { view, frame: at, origin } = drawn;
+      return lineBoxes(view.doc, target, ALL_BLOCKS).map((box) => {
         const rect = rectOnSurface(at, box);
         return { ...rect, x: rect.x + origin.x, y: rect.y + origin.y };
       });

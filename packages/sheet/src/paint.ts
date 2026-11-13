@@ -24,8 +24,11 @@ export interface Painter {
   readonly scroller: HTMLElement;
   /** The scrolled element every layer and the sink are positioned in. */
   readonly surface: HTMLElement;
-  /** Returns where the caret was drawn and the part of the surface the window shows, in surface coordinates. */
-  paint(view: View): { readonly caret: Rect; readonly visible: Rect };
+  /**
+   * Returns where the caret was drawn and the part of the surface the window shows, in surface
+   * coordinates, and the surface's top-left corner in the viewport.
+   */
+  paint(view: View): { readonly caret: Rect; readonly visible: Rect; readonly origin: Point };
   /**
    * The block range the window shows, widened by `around` window sizes on each side. Valid for the
    * frame the surface is drawn with now.
@@ -98,10 +101,13 @@ export function createPainter(container: HTMLElement): Painter {
     return element;
   };
 
-  function windowOnSurface(): Rect {
+  function windowOnSurface(): { visible: Rect; origin: Point } {
     const window = scroller.getBoundingClientRect();
     const sheet = surface.getBoundingClientRect();
-    return { x: window.left - sheet.left, y: window.top - sheet.top, width: window.width, height: window.height };
+    return {
+      visible: { x: window.left - sheet.left, y: window.top - sheet.top, width: window.width, height: window.height },
+      origin: { x: sheet.left, y: sheet.top },
+    };
   }
 
   function widened(window: Rect, around: number): Rect {
@@ -114,7 +120,7 @@ export function createPainter(container: HTMLElement): Painter {
   }
 
   function blocksInView(frame: Frame, around: number): { from: number; to: number } {
-    return blocksIn(frame, widened(windowOnSurface(), around));
+    return blocksIn(frame, widened(windowOnSurface().visible, around));
   }
 
   function fit(frame: Frame): void {
@@ -182,7 +188,7 @@ export function createPainter(container: HTMLElement): Painter {
       fit(frame);
 
       // Stand-in paragraphs are never drawn, and only the window itself is sure to have none.
-      const visible = windowOnSurface();
+      const { visible, origin } = windowOnSurface();
       const shown = blocksIn(frame, widened(visible, view.doc.stale === 0 ? 1 : 0));
       paintParagraphs(view, shown);
 
@@ -216,7 +222,7 @@ export function createPainter(container: HTMLElement): Painter {
         caretPlace = here;
       }
       revealPadding = view.doc.resolved.em;
-      return { caret: caretBox, visible };
+      return { caret: caretBox, visible, origin };
     },
 
     blocksInView,

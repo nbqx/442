@@ -969,6 +969,9 @@ try {
       document.body.appendChild(box);
       window.enters = 0;
       box.addEventListener("keydown", (event) => { if (event.key === "Enter") window.enters += 1; });
+      window.inkReads = 0;
+      const read = CanvasRenderingContext2D.prototype.getImageData;
+      CanvasRenderingContext2D.prototype.getImageData = function (...args) { window.inkReads += 1; return read.apply(this, args); };
       window.note = sheetApi.mount(box, { text: ${js("一行目\n二行目")}, appearance: { ...sheetApi.DEFAULT_APPEARANCE, direction: "tbRl", size: 14, maxColumnEm: null }, fit: "content", paragraphs: "one" });
       window.note.focus();
     })()`);
@@ -983,6 +986,7 @@ try {
     })()`);
     const first = await noteState();
     check(first.text === "一行目二行目" && first.focus, "a one-paragraph sheet drops the newline from the text it is mounted with", first.text);
+    check((await evaluate("window.inkReads")) === 0, "a second sheet in the document reuses the Latin pairing the first one measured, and reads no ink to mount", await evaluate("window.inkReads"));
     check(near(first.extent, NOTE_EM, 0.01), "a content-fitted sheet with one column reports a block extent of exactly one em, with no margin", first.extent);
     await evaluate(`document.getElementById("note").style.width = note.info().blockExtent + "px"`);
     await frames();
