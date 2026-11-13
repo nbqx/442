@@ -1,0 +1,16 @@
+import { expect, test } from "vitest";
+import * as sheet from "../src/index";
+
+test("the entry file exports only the public values that exist so far", () => {
+  expect(Object.keys(sheet).sort()).toEqual(["DEFAULT_APPEARANCE", "GAP_STEPS", "SIZE_STEPS", "range"]);
+});
+
+test("range orders its ends, so a TextRange never runs backwards", () => {
+  expect(sheet.range(5, 2)).toEqual({ start: 2, end: 5 });
+  expect(() => sheet.range(-1, 2)).toThrow(RangeError);
+  expect(() => sheet.range(0, 1.5)).toThrow(RangeError);
+});
+
+test("the default appearance is horizontal plain paper", () => {
+  expect(sheet.DEFAULT_APPEARANCE).toMatchObject({ direction: "lrTb", paper: { kind: "plain" }, size: 18, lineGap: 0.9 });
+});
