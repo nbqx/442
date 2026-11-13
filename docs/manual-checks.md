@@ -101,22 +101,43 @@ Every family in the list changes the text when you choose it. Write down a famil
 
 ## 10. Full screen
 
-Run this in the bundled app or `pnpm tauri:dev`, with the window focused. The self-test enters and
-leaves full screen too, but the process it starts is not an activated app, so it cannot show what
-a person sees when the window returns.
+Run this in the bundled app or `pnpm tauri:dev`, on a Mac with a notch if you have one. The
+self-test reads the app's presentation options, the window frame, and the page size in full
+screen. It cannot see the screen, so these steps check what a person sees.
+
+Before you start, open System Settings > Control Centre and note the value of "Automatically hide
+and show the menu bar". The app does not read or change it. The check says most when the value is
+Never. If you change it for the check, set it back afterwards.
 
 1. Type `あいうえお`, then press the Left arrow twice so the caret sits inside the text.
 2. Right click the sheet. The last group lists 全画面表示 above 設定…, with no ✓. The hint reads
    ⌃⌘F.
-3. Choose 全画面表示. Then right click again.
-4. Press Ctrl+Cmd+F, then right click.
-5. Click the green window button to leave full screen, then right click.
-6. Enter full screen, open the menu, and click the green button without closing the menu.
-7. Type `か` after each step above that returns to the window.
+3. Choose 全画面表示. Look at the top edge of the screen and at the bottom edge.
+4. Move the pointer to the top edge of the screen and leave it there for two seconds. Then move it
+   to the bottom edge and to each side edge.
+5. Type `か`. Right click the sheet.
+6. Press Esc twice.
+7. Press Ctrl+Cmd+F. Right click the sheet.
+8. Press Ctrl+Cmd+F again to enter full screen. Press Cmd+Tab to switch to another app, look at the
+   top of the screen, then press Cmd+Tab to come back.
+9. Press Ctrl+Cmd+F to leave full screen. Click the green window button, then click it again.
+10. Enter full screen, then press Cmd+Q. Look at the top of the screen.
 
-Expected: step 3 fills the screen, hides the menu bar, and the menu is closed. The next menu shows
-✓. Step 4 leaves full screen and the ✓ is gone. Step 5 shows ✓ only if the window is in full
-screen. Step 6 leaves no menu open. In every case the caret is where you left it and `か` goes
-there. Write down any step where the caret jumps to the start of the text or typing does nothing
-until you click: the self-test saw the caret move to 0 and the window lose focus on leaving full
-screen, and this check tells whether a person sees it too.
+Expected:
+
+- Step 3: the window covers the whole screen without a transition to a new Space. No menu bar and
+  no Dock show. On a Mac with a notch, the strip on each side of the notch is white, and no text
+  or caret sits in it or under the notch. The first line starts just below the notch.
+- Step 4: the menu bar and the Dock stay hidden at every edge.
+- Step 5: `か` goes where the caret was. The menu shows ✓ beside 全画面表示.
+- Step 6: the window stays in full screen.
+- Step 7: the window returns to its earlier size and place, with its title bar. The menu bar and
+  the Dock return. The ✓ is gone and the caret is where you left it.
+- Step 8: while the other app is in front, its menu bar shows. When you come back, the menu bar
+  hides again.
+- Step 9: the green button makes the window larger and then returns it. It does not open a full
+  screen Space.
+- Step 10: the app quits and the menu bar is back.
+
+Write down any step that differs. In particular, write down any time the menu bar or the Dock
+shows while the sheet is in full screen and in front, and any text under the notch.
