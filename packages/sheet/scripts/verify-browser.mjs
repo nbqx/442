@@ -585,6 +585,64 @@ try {
   }
 
   {
+    await setText("あいう\nabc def ghi\n漢字かな交じり、「文」です。\n\n12345");
+    for (const [direction, align] of [["lrTb", "justify"], ["lrTb", "center"], ["tbRl", "justify"], ["tbRl", "center"]]) {
+      await appear({ direction, align });
+      await frames(2);
+      const points = await evaluate(`(() => {
+        const out = [];
+        for (const t of document.querySelectorAll(".mms-para tspan[data-run]")) {
+          const r = t.getBoundingClientRect();
+          if (r.width === 0 && r.height === 0) continue;
+          for (const f of [0.2, 0.8]) out.push({ x: r.x + r.width * f, y: r.y + r.height * f });
+        }
+        const root = document.querySelector(".mms-root").getBoundingClientRect();
+        out.push({ x: root.x + 5, y: root.y + 5 }, { x: root.right - 5, y: root.bottom - 5 }, { x: root.x + root.width / 2, y: root.y + root.height / 2 });
+        return out;
+      })()`);
+      const disagreements = [];
+      for (const point of points) {
+        const offset = await evaluate(`sheet.offsetAt(${point.x}, ${point.y})`);
+        await click(point);
+        const { head } = await evaluate("sheet.selection()");
+        if (head !== offset) disagreements.push({ point, offset, head });
+      }
+      check(points.length > 30 && disagreements.length === 0, `${direction} ${align}: offsetAt agrees with where a primary click puts the caret at ${points.length} points, glyphs and margins`, disagreements.slice(0, 3));
+    }
+    await appear({});
+  }
+
+  {
+    const families = ["Hiragino Mincho ProN", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Hiragino Maru Gothic ProN", "Toppan Bunkyu Mincho", "Toppan Bunkyu Gothic", "YuMincho", "YuGothic", "Klee", "Osaka", "Tsukushi A Round Gothic"];
+    const report = await evaluate(`(() => {
+      const probe = sheetApi.canvasFaceProbe(document);
+      return ${js(families)}.filter((f) => probe.installed(f)).map((japanese) => {
+        const type = { japanese, fallback: /Mincho|明朝/.test(japanese) ? "serif" : "sans-serif", latin: { kind: "auto" } };
+        const times = [];
+        let auto = null;
+        for (let i = 0; i < 5; i++) {
+          const fresh = sheetApi.canvasFaceProbe(document);
+          const t0 = performance.now();
+          auto = sheetApi.autoLatin(type, fresh);
+          times.push(performance.now() - t0);
+        }
+        times.sort((a, b) => a - b);
+        sheet.setAppearance({ ...sheetApi.DEFAULT_APPEARANCE, type });
+        return { japanese, family: auto.family, target: auto.target, candidates: auto.candidates.map((c) => c.family + " " + c.density.toFixed(4) + " x" + c.match.toFixed(3)), median: times[2], laidOut: sheet.info().latin.family };
+      });
+    })()`);
+    for (const r of report) {
+      console.log(`note  ${r.japanese} pairs with ${r.family ?? "its own Latin"} in a median ${r.median.toFixed(1)} ms of 5; own Latin density ${r.target?.toFixed(4) ?? "not measured"}; ${r.candidates.join(", ")}`);
+    }
+    check(report.length >= 3, "at least three of the listed Japanese typefaces are installed to pair", report.map((r) => r.japanese));
+    check(report.every((r) => r.laidOut === r.family), "the sheet lays out each typeface with the Latin face autoLatin chose", report.map((r) => [r.japanese, r.family, r.laidOut]));
+    const mincho = report.find((r) => r.japanese === "Hiragino Mincho ProN");
+    check(mincho !== undefined && mincho.family !== null && mincho.candidates.length > 1, "Hiragino Mincho is paired by density among more than one installed serif", mincho);
+    check(report.filter((r) => /Klee/.test(r.japanese)).every((r) => r.family === null), "Klee, a name of neither class, keeps its own Latin");
+    await appear({});
+  }
+
+  {
     const hostile = `<script>window.pwned = 1</script><img src=x onerror="window.pwned = 2">"'&amp;</text></svg><b>bold</b>`;
     const family = `x"><script>window.pwned = 3</script><i a='`;
     await setText(hostile);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Branch, CommandNode, Leaf } from "../src/app/command-types";
 import { range } from "@memo/sheet";
-import { COMMANDS, contextMenu } from "../src/app/commands";
+import { COMMANDS, contextMenu, pressKeepsSelection } from "../src/app/commands";
 import { canonicalChord, chordOf, deriveShortcuts, formatChord } from "../src/app/shortcuts";
 import { stubApp } from "./helpers";
 
@@ -148,5 +148,19 @@ describe("the command tree", () => {
     expect(sheet.appearance().size).toBe(16);
     await run("size.reset");
     expect(sheet.appearance().size).toBe(18);
+  });
+});
+
+describe("a secondary press", () => {
+  it.each([
+    ["inside a forward selection", true, { anchor: 2, head: 6 }, 4],
+    ["on its start", true, { anchor: 2, head: 6 }, 2],
+    ["on its end", true, { anchor: 2, head: 6 }, 6],
+    ["inside a backward selection", true, { anchor: 6, head: 2 }, 3],
+    ["before the selection", false, { anchor: 2, head: 6 }, 1],
+    ["after the selection", false, { anchor: 2, head: 6 }, 7],
+    ["at a caret with no selection", false, { anchor: 4, head: 4 }, 4],
+  ])("%s keeps the selection: %s", (_where, keeps, selection, offset) => {
+    expect(pressKeepsSelection(selection, offset)).toBe(keeps);
   });
 });

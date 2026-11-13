@@ -3,7 +3,7 @@ import { describe, expect, test } from "vitest";
 import { caretRect, selectionRects } from "../src/geometry";
 import type { DocLayout } from "../src/layout-store";
 import { offset, range } from "../src/text";
-import { ALIGNS, DIRECTIONS, place } from "./fixtures";
+import { ALIGNS, DIRECTIONS, LATIN_SCALES, place } from "./fixtures";
 
 /* 10 px em, 12 em per line. What the user sees on the sheet, pinned against the engine. */
 const EVERYWHERE = { from: -Infinity, to: Infinity };
@@ -47,6 +47,27 @@ describe.each(DIRECTIONS)("kinsoku, %s", (direction) => {
         const holding = lines(doc).filter((line) => line.some((run) => run.char === pair[0]));
         expect(holding.length).toBe(1);
         expect(holding[0].filter((run) => run.char === pair[0]).length).toBe(2);
+      }
+    });
+  });
+});
+
+describe.each(DIRECTIONS)("kinsoku after Latin set at a scale other than 1, %s", (direction) => {
+  describe.each(LATIN_SCALES)("%s", (_name, overrides, latin) => {
+    /** Japanese and Latin in turn, enough of them that the mark falls on each side of the wrap in some case. */
+    const texts = (char: string): string[] => Array.from({ length: 16 }, (_, n) => `${"あa".repeat(n + 2)}${char}いいいいいいいいいいいい`);
+
+    test.each(NOT_STARTING)("a line never starts with %s, which it would without kinsoku", (char) => {
+      for (const text of texts(char)) {
+        for (const line of lines(place(text, direction, overrides, latin))) expect(line[0].char).not.toBe(char);
+      }
+      const unruled = texts(char).some((text) => lines(place(text, direction, { ...overrides, kinsoku: false }, latin)).some((line) => line[0].char === char));
+      expect(unruled).toBe(true);
+    });
+
+    test.each(NOT_ENDING)("a line never ends with %s", (char) => {
+      for (const text of texts(char)) {
+        for (const line of lines(place(text, direction, overrides, latin)).slice(0, -1)) expect(line[line.length - 1].char).not.toBe(char);
       }
     });
   });

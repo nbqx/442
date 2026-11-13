@@ -4,6 +4,12 @@ import type { Direction } from "@non-standardworld/stone-engine.js";
 export type FontClass = "serif" | "sans-serif";
 
 /**
+ * auto: the core pairs a Latin face with the Japanese typeface. family: the user's pick, which the
+ * pairing replaces on a machine that lacks it.
+ */
+export type LatinChoice = { readonly kind: "auto" } | { readonly kind: "family"; readonly family: string };
+
+/**
  * Family names only. The core appends the fallback chain for `fallback`: stone's Gothic chain for
  * sans-serif, a Mincho chain for serif. null family means that chain alone. Emoji always uses the
  * system emoji font.
@@ -11,8 +17,12 @@ export type FontClass = "serif" | "sans-serif";
 export interface TypeChoice {
   readonly japanese: string | null;
   readonly fallback: FontClass;
-  readonly latin: { readonly kind: "followJapanese" } | { readonly kind: "family"; readonly family: string };
+  readonly latin: LatinChoice;
 }
+
+export const LATIN_SIZINGS = ["modest", "match"] as const;
+/** match: Latin capital and x heights equal the Japanese typeface's own Latin. modest: one tenth smaller than that. */
+export type LatinSizing = (typeof LATIN_SIZINGS)[number];
 
 export const DIRECTIONS: readonly Direction[] = ["lrTb", "tbRl"];
 
@@ -44,6 +54,7 @@ export interface Appearance {
    * smaller, down to MIN_EFFECTIVE_SIZE; false keeps the size and puts fewer characters on a line.
    */
   readonly preferLineLength: boolean;
+  readonly latinSizing: LatinSizing;
 }
 
 /** The smallest size preferLineLength shrinks the type to. Below it the line gets fewer characters. */
@@ -53,7 +64,7 @@ export const SIZE_STEPS: readonly number[] = [12, 13, 14, 15, 16, 18, 20, 22, 24
 
 export const DEFAULT_APPEARANCE: Appearance = {
   direction: "lrTb",
-  type: { japanese: null, fallback: "sans-serif", latin: { kind: "followJapanese" } },
+  type: { japanese: null, fallback: "sans-serif", latin: { kind: "auto" } },
   size: 18,
   linePitch: 1.9,
   align: "justify",
@@ -62,4 +73,5 @@ export const DEFAULT_APPEARANCE: Appearance = {
   maxInlineEm: 40,
   maxColumnEm: 30,
   preferLineLength: false,
+  latinSizing: "modest",
 };

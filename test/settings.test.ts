@@ -10,7 +10,7 @@ describe("parseSettings", () => {
       expect(parseSettings(raw).appearance).toEqual(DEFAULT_APPEARANCE);
     }
     expect(DEFAULT_APPEARANCE).toMatchObject({ preferLineLength: false, size: 18, linePitch: 1.9, maxInlineEm: 40, maxColumnEm: 30, align: "justify", kinsoku: true, punctuation: "contextual" });
-    expect(DEFAULT_APPEARANCE.type).toEqual({ japanese: "Hiragino Mincho ProN", fallback: "serif", latin: { kind: "followJapanese" } });
+    expect(DEFAULT_APPEARANCE.type).toEqual({ japanese: "Hiragino Mincho ProN", fallback: "serif", latin: { kind: "auto" } });
   });
 
   it("falls back field by field and keeps the valid fields", () => {
@@ -51,8 +51,18 @@ describe("parseSettings", () => {
     expect(parseSettings({ appearance: { type: { japanese: "Osaka", fallback: "cursive" } } }).appearance.type.fallback).toBe("serif");
   });
 
+  it("keeps a valid Latin family and a known size policy, and defaults anything else to 自動 and 控えめ", () => {
+    const kept = parseSettings({ appearance: { type: { japanese: "Hiragino Mincho ProN", latin: { kind: "family", family: "Georgia" } }, latinSizing: "match" } }).appearance;
+    expect(kept.type.latin).toEqual({ kind: "family", family: "Georgia" });
+    expect(kept.latinSizing).toBe("match");
+    for (const latin of [{ kind: "family", family: 'Bad"Font' }, { kind: "followJapanese" }, "Georgia", null]) {
+      expect(parseSettings({ appearance: { type: { latin } } }).appearance.type.latin).toEqual({ kind: "auto" });
+    }
+    expect(parseSettings({ appearance: { latinSizing: "huge" } }).appearance.latinSizing).toBe("modest");
+  });
+
   it("keeps a plain family name", () => {
-    const a = parseSettings({ appearance: { type: { japanese: "Hiragino Mincho ProN", latin: { kind: "followJapanese" } } } }).appearance;
+    const a = parseSettings({ appearance: { type: { japanese: "Hiragino Mincho ProN", latin: { kind: "auto" } } } }).appearance;
     expect(a.type.japanese).toBe("Hiragino Mincho ProN");
   });
 });

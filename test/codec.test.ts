@@ -33,7 +33,7 @@ describe("decode", () => {
 
 describe("encode", () => {
   it("round-trips UTF-8, BOM and line endings", () => {
-    for (const bytes of [utf8("あ\nい"), withBom(utf8("あ\r\nい\r\n")), utf8("x\ry\r")]) {
+    for (const bytes of [utf8("あ\nい"), withBom(utf8("あ\r\nい\r\n")), utf8("x\ry\r"), utf8("\tあ\t\tい\t\r\n\t")]) {
       expect(encode(decode(bytes))).toEqual(bytes);
     }
   });

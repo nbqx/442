@@ -2,18 +2,21 @@ import {
   ALIGNS,
   DEFAULT_APPEARANCE as SHEET_DEFAULT,
   DIRECTIONS,
+  LATIN_SIZINGS,
   PUNCTUATIONS,
   SIZE_STEPS,
   type Align,
   type Appearance,
   type Direction,
   type FontClass,
+  type LatinChoice,
+  type LatinSizing,
   type Punctuation,
   type TypeChoice,
 } from "@memo/sheet";
 
-export type { Align, Appearance, Direction, FontClass, Punctuation, TypeChoice };
-export { ALIGNS, DIRECTIONS, PUNCTUATIONS };
+export type { Align, Appearance, Direction, FontClass, LatinChoice, LatinSizing, Punctuation, TypeChoice };
+export { ALIGNS, DIRECTIONS, LATIN_SIZINGS, PUNCTUATIONS };
 
 export const FONT_CLASSES: readonly FontClass[] = ["serif", "sans-serif"];
 
@@ -21,7 +24,7 @@ export const FONT_CLASSES: readonly FontClass[] = ["serif", "sans-serif"];
 export const DEFAULT_TYPE: TypeChoice = {
   japanese: "Hiragino Mincho ProN",
   fallback: "serif",
-  latin: { kind: "followJapanese" },
+  latin: { kind: "auto" },
 };
 
 export const DEFAULT_APPEARANCE: Appearance = { ...SHEET_DEFAULT, type: DEFAULT_TYPE };
@@ -43,9 +46,7 @@ export function sameType(a: TypeChoice, b: TypeChoice): boolean {
   return (
     a.japanese === b.japanese &&
     a.fallback === b.fallback &&
-    (a.latin.kind === "followJapanese"
-      ? b.latin.kind === "followJapanese"
-      : b.latin.kind === "family" && a.latin.family === b.latin.family)
+    (a.latin.kind === "auto" ? b.latin.kind === "auto" : b.latin.kind === "family" && a.latin.family === b.latin.family)
   );
 }
 
@@ -60,6 +61,7 @@ export function sameAppearance(a: Appearance, b: Appearance): boolean {
     a.maxInlineEm === b.maxInlineEm &&
     a.maxColumnEm === b.maxColumnEm &&
     a.preferLineLength === b.preferLineLength &&
+    a.latinSizing === b.latinSizing &&
     sameType(a.type, b.type)
   );
 }

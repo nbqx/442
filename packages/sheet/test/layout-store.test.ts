@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { LayoutStore, isFresh, offsetOfPos, posOfOffset } from "../src/layout-store";
 import { offset } from "../src/text";
 import { appearance, DIRECTIONS, place, real, resolve } from "./fixtures";
+import { OWN_LATIN } from "../src/latin";
 import { resolveLayout } from "../src/resolve-layout";
 
 const FAMILY = "👨‍👩‍👧";
@@ -80,7 +81,7 @@ describe.each(DIRECTIONS)("the paragraph cache, %s", (direction) => {
   test("a different layout lays out every paragraph again", () => {
     const store = new LayoutStore(real);
     const before = store.place("一段落\n二段落", resolved);
-    const larger = resolveLayout({ ...appearance(direction), size: 12 }, { width: 160, height: 160 }, 0);
+    const larger = resolveLayout({ ...appearance(direction), size: 12 }, { width: 160, height: 160 }, 0, OWN_LATIN);
     const after = store.place("一段落\n二段落", larger);
 
     expect(after.paragraphs[0].layout).not.toBe(before.paragraphs[0].layout);
@@ -91,7 +92,7 @@ describe.each(DIRECTIONS)("the paragraph cache, %s", (direction) => {
     const store = new LayoutStore(real);
     const text = "一段落\n二段落\n三段落";
     const before = store.place(text, resolved);
-    const larger = resolveLayout({ ...appearance(direction), size: 12 }, { width: 160, height: 160 }, 0);
+    const larger = resolveLayout({ ...appearance(direction), size: 12 }, { width: 160, height: 160 }, 0, OWN_LATIN);
     const partial = store.place(text, larger, (i) => i === 1);
 
     expect(partial.stale).toBe(2);
@@ -104,7 +105,7 @@ describe.each(DIRECTIONS)("the paragraph cache, %s", (direction) => {
     const store = new LayoutStore(real);
     const text = "一段落\n二段落\n三段落";
     store.place(text, resolved);
-    const larger = resolveLayout({ ...appearance(direction), size: 12 }, { width: 160, height: 160 }, 0);
+    const larger = resolveLayout({ ...appearance(direction), size: 12 }, { width: 160, height: 160 }, 0, OWN_LATIN);
     const partial = store.place(text, larger, () => false);
     expect(partial.stale).toBe(3);
 

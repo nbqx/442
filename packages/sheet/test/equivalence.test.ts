@@ -2,8 +2,10 @@ import { layoutText, type Rect, type StoneContext } from "@non-standardworld/sto
 import { describe, expect, test } from "vitest";
 import { DEFAULT_APPEARANCE } from "../src/appearance";
 import { LayoutStore, lineOriginOf, type DocLayout } from "../src/layout-store";
+import { OWN_LATIN } from "../src/latin";
 import { resolveLayout } from "../src/resolve-layout";
-import { COMPOSITIONS, DIRECTIONS, place, real } from "./fixtures";
+import { withTabWidth } from "../src/tab";
+import { COMPOSITIONS, DIRECTIONS, LATIN_SCALES, place, real } from "./fixtures";
 
 const LONG =
   "吾輩は猫である。名前はまだ無い。どこで生れたかとんと見当がつかぬ。「何でも薄暗い」じめじめした所で、" +
@@ -20,13 +22,14 @@ const TEXTS: readonly (readonly [string, string])[] = [
   ["paragraphs whose first lines differ in script", "Latin only\n😀で始まる\n漢字\n12\n1\n"],
   ["a paragraph of kinsoku pressure", "「これは、」「テスト」。。。、、、「「（（".repeat(4)],
   ["a line separator inside a paragraph", "あい\u2028うえ\u2028\nお"],
+  ["tabs inside, at the start, in a row and at a wrap", "あ\tい\t\tabc\tdef\n\t字下げ\n" + "あいうえおかきくけ\t\tこ" + "\t".repeat(9) + "さ"],
   ["trailing spaces at a wrap", "あいうえおかきくけこ   さしすせそ   \nabc def ghi jkl mno pqr stu"],
 ];
 
 function wholeText(text: string, doc: DocLayout): StoneContext {
   const { key } = doc.resolved;
   const size = key.direction === "lrTb" ? { width: key.lineLength } : { height: key.lineLength };
-  return layoutText(text, key.options, real, size);
+  return layoutText(text, key.options, withTabWidth(real), size);
 }
 
 /** A rect of a paragraph's own layout, moved to where the whole-text layout has that paragraph. */
@@ -82,14 +85,22 @@ describe.each(DIRECTIONS)("paragraph layout equals whole-text layout, %s", (dire
     });
   });
 
+  describe.each(LATIN_SCALES)("%s", (_name, overrides, latin) => {
+    test.each(TEXTS)("%s", (_title, text) => {
+      const doc = place(text, direction, overrides, latin);
+      expect(doc.resolved.latin.scale).not.toBe(1);
+      expectSameAsWholeText(text, doc);
+    });
+  });
+
   test("at the default size and line gap, where the line pitch is not a whole pixel", () => {
-    const resolved = resolveLayout({ ...DEFAULT_APPEARANCE, direction }, { width: 520, height: 520 }, 0);
+    const resolved = resolveLayout({ ...DEFAULT_APPEARANCE, direction }, { width: 520, height: 520 }, 0, OWN_LATIN);
     expect(Number.isInteger(resolved.linePitch)).toBe(false);
     for (const [, text] of TEXTS) expectSameAsWholeText(text, new LayoutStore(real).place(text, resolved));
   });
 
   test("at a fractional size, where preferring the line length shrinks the type to fit a narrow window", () => {
-    const resolved = resolveLayout({ ...DEFAULT_APPEARANCE, direction, preferLineLength: true, maxInlineEm: 40, maxColumnEm: 40 }, { width: 520, height: 520 }, 0);
+    const resolved = resolveLayout({ ...DEFAULT_APPEARANCE, direction, preferLineLength: true, maxInlineEm: 40, maxColumnEm: 40 }, { width: 520, height: 520 }, 0, OWN_LATIN);
     expect(resolved.reduced.size && !Number.isInteger(resolved.em)).toBe(true);
     for (const [, text] of TEXTS) expectSameAsWholeText(text, new LayoutStore(real).place(text, resolved));
   });

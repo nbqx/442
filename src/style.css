@@ -65,7 +65,7 @@ html, body { margin: 0; height: 100%; background: var(--paper); color: var(--ink
 .setting-check-label { font-size: calc(var(--k) * 10.5px); letter-spacing: 0.06em; }
 .drop { position: relative; flex: 1; }
 .surface .drop-face {
-  display: block; width: 100%; box-sizing: border-box; position: relative; white-space: nowrap;
+  display: block; width: 100%; box-sizing: border-box; position: relative; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   font-size: calc(var(--k) * 12.5px); font-weight: 600;
   padding: 1px calc(var(--k) * 18px) 1px calc(var(--k) * 7px); border: 1px solid var(--edge);
 }

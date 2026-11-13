@@ -24,7 +24,11 @@ export type KeyAction =
   | { readonly kind: "collapse"; readonly edge: "start" | "end" }
   | { readonly kind: "undo" }
   | { readonly kind: "redo" }
-  | { readonly kind: "selectAll" };
+  | { readonly kind: "selectAll" }
+  /** Typed as if from the keyboard: one typing entry, replacing a selection. */
+  | { readonly kind: "insert"; readonly text: string }
+  /** Kept from the browser, whose default would move focus out of the sheet, and otherwise ignored. */
+  | { readonly kind: "inert" };
 
 type Command = Extract<KeyAction["kind"], "undo" | "redo" | "selectAll">;
 
@@ -41,6 +45,12 @@ const COMMANDS: Readonly<Record<Platform, Readonly<Record<string, Command>>>> = 
     "Ctrl+Y": "redo",
     "Ctrl+Shift+A": "selectAll",
   },
+};
+
+/** Keys whose browser default is focus navigation. The same on every platform. */
+const FOCUS_KEYS: Readonly<Record<string, KeyAction>> = {
+  Tab: { kind: "insert", text: "\t" },
+  "Shift+Tab": { kind: "inert" },
 };
 
 const COLLAPSE_EDGE: Partial<Readonly<Record<Motion["kind"], "start" | "end">>> = {
@@ -62,8 +72,11 @@ export function isSheetKey(stroke: KeyStroke, platform: Platform): boolean {
 export function actionForKey(input: KeyInput, context: KeyContext): KeyAction {
   if (input.isComposing || input.keyCode === IME_KEY_CODE) return { kind: "native" };
 
-  const command = COMMANDS[context.platform][chordOf(input)];
+  const chord = chordOf(input);
+  const command = COMMANDS[context.platform][chord];
   if (command !== undefined) return { kind: command };
+  const focusKey = FOCUS_KEYS[chord];
+  if (focusKey !== undefined) return focusKey;
 
   const binding = motionForKey(input, context.direction);
   if (binding === null) return { kind: "native" };

@@ -29,6 +29,7 @@ export function stubSheet(initialText = ""): StubSheet {
     select: () => undefined,
     selection: () => ({ anchor: range(0, 0).start, head: range(0, 0).start, affinity: "downstream" }),
     caretRect: () => ({ x: 0, y: 0, width: 1, height: 18 }),
+    offsetAt: () => range(0, 0).start,
     setHighlights: () => undefined,
     appearance: () => appearance,
     setAppearance(a) {
@@ -38,7 +39,7 @@ export function stubSheet(initialText = ""): StubSheet {
     undo: () => false,
     redo: () => false,
     suspend: () => ({ start: range(0, 0).start, end: range(0, 0).end, resume: () => undefined }),
-    info: () => ({ canUndo: false, canRedo: false, composing: false, effectiveSize: appearance.size, charsPerLine: 40, reduced: { size: false, chars: false } }),
+    info: () => ({ canUndo: false, canRedo: false, composing: false, effectiveSize: appearance.size, charsPerLine: 40, reduced: { size: false, chars: false }, latin: { family: null, scale: 0.9, source: "auto" } }),
     onChange: () => () => undefined,
     focus: () => undefined,
     destroy: () => undefined,

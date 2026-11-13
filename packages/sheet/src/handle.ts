@@ -1,4 +1,5 @@
 import type { Appearance } from "./appearance";
+import type { LatinSource } from "./latin";
 import { mountSheet } from "./editor";
 import type { EditorSelection, Offset, TextRange } from "./text";
 
@@ -35,6 +36,8 @@ export interface SheetInfo {
   readonly charsPerLine: number;
   /** Which chosen value the window forced down. */
   readonly reduced: { readonly size: boolean; readonly chars: boolean };
+  /** The Latin face as laid out: null family is the Japanese typeface's own Latin. scale is stone's fonts.latin.scale. */
+  readonly latin: { readonly family: string | null; readonly scale: number; readonly source: LatinSource };
 }
 
 export interface ViewportRect {
@@ -57,6 +60,11 @@ export interface SheetHandle {
   selection(): EditorSelection;
   /** The caret at the selection's head, in viewport (client) coordinates, as currently drawn. */
   caretRect(): ViewportRect;
+  /**
+   * The text position a primary click at this viewport (client) point would put the caret at. The
+   * core does not act on secondary presses; a host that opens a context menu decides what they mean.
+   */
+  offsetAt(x: number, y: number): Offset;
   /** Painted under the text. The core does not search. `current` indexes the emphasised range. */
   setHighlights(ranges: readonly TextRange[], current?: number): void;
   appearance(): Appearance;
