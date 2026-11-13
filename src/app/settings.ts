@@ -1,0 +1,110 @@
+import {
+  ALIGNS,
+  DEFAULT_APPEARANCE,
+  DIRECTIONS,
+  LIMITS,
+  PUNCTUATIONS,
+  isValidFamilyName,
+  sameAppearance,
+  type Appearance,
+  type TypeChoice,
+} from "./appearance";
+import type { Sheet } from "./sheet";
+
+export const SETTINGS_KEY = "memo.settings.v1";
+
+export interface Settings {
+  readonly version: 1;
+  readonly appearance: Appearance;
+}
+
+export type SettingsStorage = Pick<Storage, "getItem" | "setItem">;
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+function clampedNumber(v: unknown, min: number, max: number, fallback: number): number {
+  return typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback;
+}
+
+function parseMeasure(v: unknown, fallback: number): number | null {
+  if (v === null) return null;
+  const { min, max } = LIMITS.measure;
+  return typeof v === "number" && Number.isInteger(v) && v >= min && v <= max ? v : fallback;
+}
+
+function parseFamily(v: unknown): string | null {
+  return typeof v === "string" && isValidFamilyName(v) ? v : null;
+}
+
+function parseType(v: unknown): TypeChoice {
+  const fallback = DEFAULT_APPEARANCE.type;
+  if (!isRecord(v)) return fallback;
+  const latin = v["latin"];
+  const family = isRecord(latin) && latin["kind"] === "family" ? parseFamily(latin["family"]) : null;
+  return {
+    japanese: parseFamily(v["japanese"]),
+    latin: family === null ? { kind: "followJapanese" } : { kind: "family", family },
+  };
+}
+
+export function parseSettings(raw: unknown): Settings {
+  const d = DEFAULT_APPEARANCE;
+  const a = isRecord(raw) && isRecord(raw["appearance"]) ? raw["appearance"] : {};
+  const direction = DIRECTIONS.find((x) => x === a["direction"]) ?? d.direction;
+  const punctuation = PUNCTUATIONS.find((x) => x === a["punctuation"]) ?? d.punctuation;
+  const align = ALIGNS.find((x) => x === a["align"]) ?? d.align;
+  return {
+    version: 1,
+    appearance: {
+      direction,
+      type: parseType(a["type"]),
+      size: clampedNumber(a["size"], LIMITS.size.min, LIMITS.size.max, d.size),
+      lineGap: clampedNumber(a["lineGap"], LIMITS.lineGap.min, LIMITS.lineGap.max, d.lineGap),
+      align,
+      kinsoku: typeof a["kinsoku"] === "boolean" ? a["kinsoku"] : d.kinsoku,
+      punctuation,
+      maxInlineEm: parseMeasure(a["maxInlineEm"], d.maxInlineEm ?? 40),
+      maxColumnEm: parseMeasure(a["maxColumnEm"], d.maxColumnEm ?? 30),
+    },
+  };
+}
+
+export function loadSettings(storage: SettingsStorage): Settings {
+  try {
+    const text = storage.getItem(SETTINGS_KEY);
+    return parseSettings(text === null ? null : JSON.parse(text));
+  } catch {
+    return parseSettings(null);
+  }
+}
+
+export interface SettingsStore {
+  get(): Settings;
+  update(f: (s: Settings) => Settings): void;
+  preview(a: Appearance): void;
+  revert(): void;
+}
+
+export function settingsStore(initial: Settings, sheet: Sheet, storage: SettingsStorage): SettingsStore {
+  let current = initial;
+  const apply = (a: Appearance): void => {
+    if (!sameAppearance(a, sheet.appearance())) sheet.setAppearance(a);
+  };
+  return {
+    get: () => current,
+    update(f) {
+      const next = parseSettings(f(current));
+      current = next;
+      try {
+        storage.setItem(SETTINGS_KEY, JSON.stringify(next));
+      } catch {
+        // Persistence is a convenience; the in-memory value still applies.
+      }
+      apply(next.appearance);
+    },
+    preview: (a) => apply(parseSettings({ appearance: a }).appearance),
+    revert: () => apply(current.appearance),
+  };
+}
