@@ -15,7 +15,8 @@ describe("the layout hash", () => {
     ["line cap", plainLrTb, { ...plainLrTb, maxInlineEm: 39 }],
     ["column cap", plainTbRl, { ...plainTbRl, maxColumnEm: 29 }],
     ["Japanese family", plainLrTb, { ...plainLrTb, type: { ...plainLrTb.type, japanese: "Hiragino Mincho ProN" } }],
-    ["Latin family", plainLrTb, { ...plainLrTb, type: { japanese: null, latin: { kind: "family", family: "Georgia" } } }],
+    ["Latin family", plainLrTb, { ...plainLrTb, type: { ...plainLrTb.type, latin: { kind: "family", family: "Georgia" } } }],
+    ["fallback class", plainLrTb, { ...plainLrTb, type: { ...plainLrTb.type, fallback: "serif" } }],
     ["size", plainLrTb, { ...plainLrTb, size: 20 }],
     ["alignment", plainLrTb, { ...plainLrTb, align: "center" }],
     ["alignment in tbRl", plainTbRl, { ...plainTbRl, align: "end" }],
@@ -104,6 +105,22 @@ describe("kinsoku and punctuation settings", () => {
   test("word division stays on whatever the settings", () => {
     const { options } = resolveLayout({ ...plainLrTb, kinsoku: false, punctuation: "full" }, WIDE, 0).key;
     expect(options.dividesByWords ?? true).toBe(true);
+  });
+});
+
+describe("type", () => {
+  const fonts = (type: Appearance["type"]) => resolveLayout({ ...plainLrTb, type }, WIDE, 0).key.options.fonts;
+
+  test("a serif choice names its family first and falls back through Mincho faces to the generic serif", () => {
+    const families = fonts({ japanese: "Hiragino Mincho ProN", fallback: "serif", latin: { kind: "followJapanese" } });
+    expect(families?.japanese?.family).toBe('"Hiragino Mincho ProN", "Noto Serif CJK JP", "Noto Serif JP", "Yu Mincho", YuMincho, serif');
+    expect(families?.latin?.family).toBe(families?.japanese?.family);
+  });
+
+  test("a sans-serif choice with no family is stone's own Gothic chain", () => {
+    const families = fonts({ japanese: null, fallback: "sans-serif", latin: { kind: "followJapanese" } });
+    expect(families?.japanese?.family).toMatch(/^"Hiragino Sans", .*sans-serif$/);
+    expect(families?.latin?.family).toMatch(/sans-serif$/);
   });
 });
 

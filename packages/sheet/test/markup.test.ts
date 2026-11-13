@@ -14,7 +14,7 @@ function parsed(direction: Appearance["direction"]): Document {
   const appearance: Appearance = {
     ...DEFAULT_APPEARANCE,
     direction,
-    type: { japanese: HOSTILE_FAMILY, latin: { kind: "family", family: HOSTILE_FAMILY } },
+    type: { japanese: HOSTILE_FAMILY, fallback: "serif", latin: { kind: "family", family: HOSTILE_FAMILY } },
   };
   const layout = layoutParagraph(HOSTILE_TEXT, resolveLayout(appearance, { width: 800, height: 800 }, 0), real);
   return new JSDOM(`<!doctype html><body><div id="host">${paragraphMarkup(layout)}</div></body>`).window.document;

@@ -566,7 +566,7 @@ try {
     const hostile = `<script>window.pwned = 1</script><img src=x onerror="window.pwned = 2">"'&amp;</text></svg><b>bold</b>`;
     const family = `x"><script>window.pwned = 3</script><i a='`;
     await setText(hostile);
-    await evaluate(`sheet.setAppearance({ ...sheetApi.DEFAULT_APPEARANCE, type: { japanese: ${js(family)}, latin: { kind: "family", family: ${js(family)} } } })`);
+    await evaluate(`sheet.setAppearance({ ...sheetApi.DEFAULT_APPEARANCE, type: { japanese: ${js(family)}, fallback: "serif", latin: { kind: "family", family: ${js(family)} } } })`);
     await frames();
     const audit = await evaluate(`(() => {
       const root = document.querySelector(".mms-root");
