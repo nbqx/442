@@ -1,0 +1,66 @@
+import type { Direction } from "@non-standardworld/stone-engine.js";
+import type { Motion } from "./geometry";
+import { chordOf, motionForKey, type KeyStroke } from "./motion-keys";
+
+/** The part of a KeyboardEvent the editor decides on. */
+export interface KeyInput extends KeyStroke {
+  readonly isComposing: boolean;
+  readonly keyCode: number;
+}
+
+export type Platform = "mac" | "other";
+
+export interface KeyContext {
+  readonly direction: Direction;
+  readonly platform: Platform;
+  readonly selectionIsEmpty: boolean;
+}
+
+export type KeyAction =
+  /** Not the editor's key. The sink handles it: typing, Enter, Backspace, word motions, copy and cut. */
+  | { readonly kind: "native" }
+  | { readonly kind: "move"; readonly motion: Motion; readonly extend: boolean }
+  /** A plain step along the line with a selection goes to that end of it instead of moving. */
+  | { readonly kind: "collapse"; readonly edge: "start" | "end" }
+  | { readonly kind: "undo" }
+  | { readonly kind: "redo" }
+  | { readonly kind: "selectAll" };
+
+type Command = Extract<KeyAction["kind"], "undo" | "redo" | "selectAll">;
+
+/** Ctrl+A is the line start everywhere, so select-all needs another chord off macOS. */
+const COMMANDS: Readonly<Record<Platform, Readonly<Record<string, Command>>>> = {
+  mac: {
+    "Meta+Z": "undo",
+    "Shift+Meta+Z": "redo",
+    "Meta+A": "selectAll",
+  },
+  other: {
+    "Ctrl+Z": "undo",
+    "Ctrl+Shift+Z": "redo",
+    "Ctrl+Y": "redo",
+    "Ctrl+Shift+A": "selectAll",
+  },
+};
+
+const COLLAPSE_EDGE: Partial<Readonly<Record<Motion["kind"], "start" | "end">>> = {
+  charPrev: "start",
+  charNext: "end",
+};
+
+/** 229 is the keyCode every key carries while an IME is handling it, including the Enter that commits in WebKit. */
+const IME_KEY_CODE = 229;
+
+export function actionForKey(input: KeyInput, context: KeyContext): KeyAction {
+  if (input.isComposing || input.keyCode === IME_KEY_CODE) return { kind: "native" };
+
+  const command = COMMANDS[context.platform][chordOf(input)];
+  if (command !== undefined) return { kind: command };
+
+  const binding = motionForKey(input, context.direction);
+  if (binding === null) return { kind: "native" };
+
+  const edge = COLLAPSE_EDGE[binding.motion.kind];
+  if (!binding.extend && !context.selectionIsEmpty && edge !== undefined) return { kind: "collapse", edge };
+  return { kind: "move", motion: binding.motion, extend: binding.extend };
+}
