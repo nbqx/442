@@ -14,4 +14,5 @@ export type { Affinity, EditorSelection as SheetSelection, Offset, TextRange } f
 export { mount } from "./handle";
 export type { MountOptions, SheetChange, SheetEdit, SheetHandle, SheetInfo, SuspendToken, ViewportRect } from "./handle";
 export type { Fit } from "./frame";
+export type { Lead } from "./layout-store";
 export type { SideMark } from "./marks";

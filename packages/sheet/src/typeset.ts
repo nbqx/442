@@ -1,12 +1,14 @@
 import {
   Layouter,
   StoneContext,
+  applyFontStyleSpans,
   isInseparablePair,
   isSpaceChar,
   measureRuns,
   parseText,
   unicodeCategoryOf,
   type FontMeasurer,
+  type FontStyleSpan,
   type Run,
   type StoneOptions,
   type UnicodeCategory,
@@ -197,7 +199,7 @@ function setFiguresByInk(ctx: StoneContext, figures: FigureInk): void {
 /**
  * stone's layoutText (parse, measure, lay out) with 和欧間 of `waouEm` em between kana or kanji and
  * Western characters, and tate-chu-yoko set by `figures`, the ink of the Latin face's numerals (null
- * keeps stone's advances). A gap belongs to the run before it, so the caret at that boundary sits after
+ * keeps stone's advances), and each of `styled` in its own weight, measured in that weight. A gap belongs to the run before it, so the caret at that boundary sits after
  * the gap, against the next character. `size` is the line length: width in lrTb, height in tbRl.
  */
 export function typeset(
@@ -207,6 +209,7 @@ export function typeset(
   size: { readonly width: number } | { readonly height: number },
   waouEm: number,
   figures: FigureInk | null,
+  styled: readonly FontStyleSpan[] = [],
 ): StoneContext {
   const ctx = new WaouContext(options, measurer);
   ctx.renderSize = "width" in size ? { width: size.width, height: Infinity } : { width: Infinity, height: size.height };
@@ -215,6 +218,7 @@ export function typeset(
   ctx.tokens = parsed.tokens;
   ctx.lineCount = 0;
   ctx.adjustFontScale = 1;
+  applyFontStyleSpans(ctx, styled);
   ctx.gaps = waouGaps(ctx, waouEm * ctx.adjustFontSize);
   measureRuns(ctx);
   if (figures !== null) setFiguresByInk(ctx, figures);

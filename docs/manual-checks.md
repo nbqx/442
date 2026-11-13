@@ -154,8 +154,11 @@ shows while the sheet is in full screen and in front, and any text under the not
 
 Expected: the window has two tiers, the text in the upper 70 % and the notes below a pale rule.
 After step 2 a thin line runs beside `猫` with a small 1 after it, no character of the text moves,
-and the caret is in an empty note under that column. The candidate window in step 3 opens beside
-the note, not over it. Return puts the caret back in the text just after `猫`. The second note
+and the caret is in an empty note under that column, headed by a bolder `【猫】` with the caret
+right after `】`. The candidate window in step 3 opens beside the note, not over it, and the
+composing text is underlined after `【猫】`, not under it. Pressing Backspace in the note never
+removes any of `【猫】`. Typing inside `無い` in the text after step 4 changes the second note's
+head with it. Return puts the caret back in the text just after `猫`. The second note
 sits to the left of the first and does not overlap it. In step 5 the notes move with the text.
 The file from step 6 is
 

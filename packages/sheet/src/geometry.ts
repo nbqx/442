@@ -105,7 +105,7 @@ function boundaryNear(doc: DocLayout, layout: ParaLayout, line: number, inline: 
     if (inline < middle) break;
     boundary += 1;
   }
-  return boundary;
+  return Math.max(boundary, layout.leadRuns);
 }
 
 function lineBlock(doc: DocLayout, paragraph: PlacedParagraph, line: number): number {
@@ -154,7 +154,7 @@ function lineParts(doc: DocLayout, range: TextRange, visible: BlockRange): LineP
   for (let para = firstPara; para <= lastPara; para++) {
     const paragraph = doc.paragraphs[para];
     const { layout } = paragraph;
-    const startBoundary = para === from.para ? from.boundary : 0;
+    const startBoundary = para === from.para ? from.boundary : layout.leadRuns;
     const endBoundary = para === to.para ? to.boundary : layout.ctx.runs.length;
     const lastLine = lineOf(layout, endBoundary, "upstream");
 
@@ -235,7 +235,7 @@ export interface MotionResult {
 function charBefore(doc: DocLayout, pos: RunPos, head: Offset): RunPos {
   // A head inside a grapheme moves to the grapheme's start, not past the one before it.
   if (offsetOfPos(doc, pos) < head) return pos;
-  if (pos.boundary > 0) return { para: pos.para, boundary: pos.boundary - 1 };
+  if (pos.boundary > doc.paragraphs[pos.para].layout.leadRuns) return { para: pos.para, boundary: pos.boundary - 1 };
   if (pos.para === 0) return pos;
   return { para: pos.para - 1, boundary: doc.paragraphs[pos.para - 1].layout.ctx.runs.length };
 }
@@ -298,7 +298,7 @@ export function move(doc: DocLayout, sel: EditorSelection, memory: MotionMemory,
     case "charNext":
       return charMotion(charAfter(doc, pos));
     case "lineStart":
-      return onLine(layout.lineStarts[line]);
+      return onLine(Math.max(layout.lineStarts[line], layout.leadRuns));
     case "lineEnd":
       return onLine(lineEndOf(layout, line));
     case "linePrev":

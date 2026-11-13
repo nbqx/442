@@ -4,15 +4,40 @@ import { withTabWidth } from "./tab";
 import { offset, type Offset } from "./text";
 import { typeset } from "./typeset";
 
+/**
+ * Text set in front of a sheet's first paragraph and laid out with it, so it wraps with the text, but
+ * outside the text: no offset, caret, selection, edit or undo entry reaches it. It holds no newline.
+ */
+export interface Lead {
+  readonly text: string;
+  /** A CSS font-weight for the lead's glyphs. Default: the text's own. */
+  readonly weight?: number;
+}
+
+/** null for no lead. Newlines are dropped, and a lead with no text left is none. */
+export function normalLead(lead: Lead | null | undefined): Lead | null {
+  if (lead === null || lead === undefined) return null;
+  const text = lead.text.replace(/[\r\n]/g, "");
+  return text === "" ? null : { ...lead, text };
+}
+
+export function sameLead(a: Lead | null, b: Lead | null): boolean {
+  return a === b || (a !== null && b !== null && a.text === b.text && a.weight === b.weight);
+}
+
 /** One laid-out paragraph: the text between two "\n", without them. Immutable once built. */
 export interface ParaLayout {
   readonly text: string;
+  /** Set in front of the text in ctx: its runs are ctx.runs[0, leadRuns). */
+  readonly lead: Lead | null;
+  readonly leadRuns: number;
   /** The ResolvedLayout.hash this paragraph was laid out for. */
   readonly hash: string;
   readonly ctx: StoneContext;
   /**
    * runStarts[i] is the UTF-16 offset of run i within the paragraph, and runStarts[runs.length] is
-   * text.length. Runs are graphemes that concatenate back to the text.
+   * text.length. Runs past the lead are graphemes that concatenate back to the text. A lead's runs
+   * all start at 0, so every offset maps to a boundary at or past leadRuns.
    */
   readonly runStarts: Int32Array;
   /** lineStarts[k] is the first run of visual line k, and lineStarts[lineCount] is runs.length. */
@@ -47,6 +72,8 @@ export interface DocLayout {
   readonly stale: number;
   /** text.length of the document. */
   readonly length: number;
+  /** The lead the first paragraph was laid out with. */
+  readonly lead: Lead | null;
   readonly blockTotal: number;
 }
 
@@ -77,23 +104,34 @@ export function lineOriginOf(ctx: StoneContext): number {
   return (first.frame.x + last.x + last.width + em) / 2;
 }
 
-export function layoutParagraph(text: string, resolved: ResolvedLayout, real: FontMeasurer): ParaLayout {
+export function layoutParagraph(text: string, resolved: ResolvedLayout, real: FontMeasurer, lead: Lead | null = null): ParaLayout {
   const { key, linePitch } = resolved;
   const size = key.direction === "lrTb" ? { width: key.lineLength } : { height: key.lineLength };
-  const ctx = typeset(text, key.options, withTabWidth(real), size, key.waouEm, key.figures);
+  const before = lead?.text ?? "";
+  const styled = lead?.weight === undefined ? [] : [{ start: 0, end: before.length, fontWeight: lead.weight }];
+  const ctx = typeset(before + text, key.options, withTabWidth(real), size, key.waouEm, key.figures, styled);
 
   const { runs, lineCount } = ctx;
   const runStarts = new Int32Array(runs.length + 1);
   const lineStarts = new Int32Array(lineCount + 1);
   let line = 0;
+  let leadRuns = 0;
+  let leadLeft = before.length;
   for (let i = 0; i < runs.length; i++) {
-    runStarts[i + 1] = runStarts[i] + runs[i].char.length;
+    if (leadLeft > 0) {
+      leadLeft -= runs[i].char.length;
+      // A grapheme can join the lead's last character to the text's first, such as a combining mark. It is the text's first run then.
+      if (leadLeft >= 0) leadRuns = i + 1;
+      else runStarts[i + 1] = -leadLeft;
+    } else runStarts[i + 1] = runStarts[i] + runs[i].char.length;
     while (line <= runs[i].line) lineStarts[line++] = i;
   }
   lineStarts.fill(runs.length, line);
 
   return {
     text,
+    lead,
+    leadRuns,
     hash: resolved.hash,
     ctx,
     runStarts,
@@ -122,6 +160,8 @@ export type Needed = "all" | ((index: number) => boolean);
 export class LayoutStore {
   /** The latest layout of each paragraph text, for whichever key it was made. Dropping it changes speed, never output. */
   private cache = new Map<string, ParaLayout>();
+  /** The latest layout of a first paragraph with a lead, kept apart because its text alone does not name it. */
+  private led: ParaLayout | null = null;
 
   constructor(private readonly measurer: FontMeasurer) {}
 
@@ -129,27 +169,36 @@ export class LayoutStore {
    * A paragraph that is not needed and has a layout for another key keeps it as a stand-in, so a
    * change of key costs only the needed paragraphs. refine() replaces the stand-ins later.
    */
-  place(text: string, resolved: ResolvedLayout, needed: Needed = "all"): DocLayout {
+  place(text: string, resolved: ResolvedLayout, needed: Needed = "all", lead: Lead | null = null): DocLayout {
     // Only the paragraphs of this text are kept. Every keystroke makes a new paragraph text, so a cache that kept them all would grow by one whole layout per key.
     const kept = new Map<string, ParaLayout>();
     const paragraphs: PlacedParagraph[] = [];
     let start = 0;
     let line = 0;
     let stale = 0;
+    let led: ParaLayout | null = null;
     text.split("\n").forEach((paragraph, index) => {
-      const cached = kept.get(paragraph) ?? this.cache.get(paragraph);
+      const ownLead = index === 0 ? lead : null;
+      const cached =
+        ownLead === null
+          ? (kept.get(paragraph) ?? this.cache.get(paragraph))
+          : this.led !== null && this.led.text === paragraph && sameLead(this.led.lead, ownLead)
+            ? this.led
+            : undefined;
       const usable =
         cached !== undefined && (cached.hash === resolved.hash || (needed !== "all" && !needed(index)));
-      const layout = usable ? cached : layoutParagraph(paragraph, resolved, this.measurer);
+      const layout = usable ? cached : layoutParagraph(paragraph, resolved, this.measurer, ownLead);
       if (layout.hash !== resolved.hash) stale += 1;
-      if (kept.get(paragraph)?.hash !== resolved.hash) kept.set(paragraph, layout);
+      if (ownLead !== null) led = layout;
+      else if (kept.get(paragraph)?.hash !== resolved.hash) kept.set(paragraph, layout);
       // Counted in lines, not summed in px, so line boxes stay on the lattice in a long document.
       paragraphs.push({ start: offset(start), blockStart: line * resolved.linePitch, layout });
       start += paragraph.length + 1;
       line += layout.lineCount;
     });
     this.cache = kept;
-    return { resolved, paragraphs, stale, length: text.length, blockTotal: line * resolved.linePitch };
+    this.led = led;
+    return { resolved, paragraphs, stale, length: text.length, lead, blockTotal: line * resolved.linePitch };
   }
 
   /** Lays out stand-ins in document order until `stop()` says so, then places the text again. */
@@ -157,10 +206,11 @@ export class LayoutStore {
     for (const { layout } of doc.paragraphs) {
       if (layout.hash === doc.resolved.hash) continue;
       if (stop()) break;
-      const fresh = layoutParagraph(layout.text, doc.resolved, this.measurer);
-      this.cache.set(fresh.text, fresh);
+      const fresh = layoutParagraph(layout.text, doc.resolved, this.measurer, layout.lead);
+      if (fresh.lead === null) this.cache.set(fresh.text, fresh);
+      else this.led = fresh;
     }
-    return this.place(text, doc.resolved, () => false);
+    return this.place(text, doc.resolved, () => false, doc.lead);
   }
 }
 

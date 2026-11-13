@@ -1,4 +1,4 @@
-import { mount, range, type SheetHandle } from "@memo/sheet";
+import { mount, range, type Lead, type SheetHandle } from "@memo/sheet";
 import { noteLabel } from "./anchors";
 import type { SheetAppearance } from "./appearance";
 import { estimatedWidth, notesInView, placeNotes, type PlacedNote } from "./placement";
@@ -8,6 +8,8 @@ export interface TierNote {
   readonly number: number;
   /** What a sheet for the note is mounted with. A mounted sheet holds the note's text from then on. */
   readonly text: string;
+  /** Shown in front of the note's text and wrapped with it, but not part of it. Empty for none. */
+  readonly head: string;
   /** The centre of the text column that holds the end of the note's string, in viewport px. */
   readonly column: number;
 }
@@ -64,6 +66,10 @@ const GAP_EM = 1.5;
 const WHEEL_LINE_PX = 16;
 /** A note's width settles in two passes: placed by estimate, then by the mounted sheets' own extents. */
 const MAX_PASSES = 4;
+/** A head is set heavier than its note, as a printed annotation sets its 【】 heading. */
+const HEAD_WEIGHT = 600;
+
+const leadOf = (note: TierNote): Lead => ({ text: note.head, weight: HEAD_WEIGHT });
 
 /** Writes a style or data value only when it differs, so a pass that moves nothing leaves the DOM alone. */
 function set<K extends string>(target: { [key in K]?: string }, key: K, value: string): void {
@@ -98,7 +104,7 @@ export function createNotesTier(el: HTMLElement, events: TierEvents): NotesTier 
     const host = make("note-sheet");
     box.append(host, number);
     el.append(box);
-    const sheet = mount(host, { text: note.text, appearance, fit: "content", paragraphs: "one" });
+    const sheet = mount(host, { text: note.text, appearance, fit: "content", paragraphs: "one", lead: leadOf(note) });
     sheet.onEdit(() => events.edited(note.id, sheet.text()));
     sheet.onPaint(() => events.resized());
     const entry: Mounted = { el: box, number, sheet, appearance, width: sheet.info().blockExtent, placed: { id: note.id, left: 0, right: 0 } };
@@ -124,7 +130,7 @@ export function createNotesTier(el: HTMLElement, events: TierEvents): NotesTier 
     const boxes = view.notes.map((note) => ({
       id: note.id,
       column: note.column,
-      width: mounted.get(note.id)?.width ?? estimatedWidth(note.text.length, perColumn, em, pitch),
+      width: mounted.get(note.id)?.width ?? estimatedWidth(note.head.length + note.text.length, perColumn, em, pitch),
     }));
     const placed = placeNotes(boxes, { column: em, gap: em * GAP_EM, floor: view.floor });
     const wanted = notesInView(placed, tier.width, AROUND_PX);
@@ -141,6 +147,7 @@ export function createNotesTier(el: HTMLElement, events: TierEvents): NotesTier 
         entry.appearance = view.appearance;
         entry.sheet.setAppearance(view.appearance);
       }
+      entry.sheet.setLead(leadOf(note));
       entry.width = entry.sheet.info().blockExtent;
       if (entry.width !== boxes[i]?.width) moved = true;
       entry.placed = at;

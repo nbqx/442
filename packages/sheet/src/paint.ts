@@ -157,7 +157,7 @@ export function createPainter(container: HTMLElement): Painter {
     for (let i = first; i <= last; i++) {
       const paragraph = placed[i];
       const { layout } = paragraph;
-      if (layout.text === "") continue;
+      if (layout.ctx.runs.length === 0) continue;
 
       let element = paragraphs.get(layout)?.pop();
       if (element === undefined) {
