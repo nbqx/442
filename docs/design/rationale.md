@@ -176,6 +176,8 @@ Decided here, each reversible:
 
 **Typeface names in Japanese, from the user.** The typeface dropdowns show a font's Japanese name where it has one (ヒラギノ明朝 ProN), and the English name otherwise. A font entry has a drawing name and a label. Only the drawing name is stored. Families with a Japanese label come first in Japanese order, and the filter matches both names. This replaces the earlier decision to leave names in English.
 
+**Esc leaves full screen, from the user.** In the desktop app, Esc with no menu, panel or prompt open and no composition in progress leaves full screen. An open menu or panel takes Esc first, as before. This replaces "Esc must not leave full screen in the desktop app".
+
 **Full screen, from the user.** The app can fill the whole screen with nothing but the sheet. A row 全画面表示 sits in the context menu's last group, above 設定…, with ✓ while it is on, and the shortcut is Ctrl+Cmd+F on macOS and F11 elsewhere. The desktop app uses the window's native full screen. The browser build uses the Fullscreen API, where the browser's own Esc leaves full screen. It is one more member of the `Host` seam, and the app does not know which implementation it has.
 
 **Tate-chu-yoko digits, from the user's review.** The position along the column after the baseline change is accepted. The two digits look apart. Measured on the real page at 40 px with Palatino: the second digit starts exactly one advance after the first (20.1 px each, 40.2 px for the pair), with no spacing added by the app or the engine. The space is inside the glyphs: the face's figures are tabular, so the narrow `1` carries wide side bearings. The fix sets the pair by ink, not by advance: each digit's ink extent plus a small fixed gap, with the pair centred on the column.

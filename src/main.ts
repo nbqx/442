@@ -3,6 +3,7 @@ import "./style.css";
 import { COMMANDS, SETTINGS_COMMAND, contextMenu } from "./app/commands";
 import type { AppContext } from "./app/command-types";
 import { fadingDirection } from "./app/direction-fade";
+import { installEscapeFullscreen } from "./app/escape-fullscreen";
 import { createDocumentSession } from "./app/document";
 import { typesetMenus } from "./app/menu-type";
 import { loadSettings, settingsStore, type SettingsStorage } from "./app/settings";
@@ -76,6 +77,7 @@ const surface = createSurface({
 surfaceRef.current = surface;
 
 installShortcuts(window, shortcuts, { isMac, composing: () => sheet.info().composing, invoke: (node) => surface.invoke(node) });
+installEscapeFullscreen(window, { fullscreen: host.fullscreen, composing: () => sheet.info().composing, surfaceOpen: () => surface.state() !== "closed" });
 
 const openAt = (at: Point): void => surface.openMenu(at);
 container.addEventListener(
