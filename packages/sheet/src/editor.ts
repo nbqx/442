@@ -466,14 +466,17 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
     { signal, passive: false },
   );
 
+  function hitAt(clientX: number, clientY: number): ReturnType<typeof hitTest> {
+    return hitTest(state.doc, pointInDocument(frame(), painter.pointOnSurface(clientX, clientY)));
+  }
+
   attachPointer(
     {
       target: painter.scroller,
       platform,
       text: () => state.snapshot.text,
       selection: editorSelection,
-      hit: (clientX, clientY) =>
-        hitTest(state.doc, pointInDocument(frame(), painter.pointOnSurface(clientX, clientY))),
+      hit: hitAt,
       select: (anchor, head, affinity) => setSelection(anchor, head, affinity, null),
       focus: () => sink.focus(),
     },
@@ -532,6 +535,11 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
     caretRect() {
       sync();
       return caretInViewport(state.doc, frame(), editorSelection(), painter.surfaceOrigin());
+    },
+
+    offsetAt(x, y) {
+      sync();
+      return hitAt(x, y).offset;
     },
 
     setHighlights(ranges, current) {

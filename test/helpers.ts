@@ -29,6 +29,7 @@ export function stubSheet(initialText = ""): StubSheet {
     select: () => undefined,
     selection: () => ({ anchor: range(0, 0).start, head: range(0, 0).start, affinity: "downstream" }),
     caretRect: () => ({ x: 0, y: 0, width: 1, height: 18 }),
+    offsetAt: () => range(0, 0).start,
     setHighlights: () => undefined,
     appearance: () => appearance,
     setAppearance(a) {

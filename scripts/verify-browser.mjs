@@ -276,6 +276,10 @@ async function chooseFamily(id, typed, label) {
   await waitFor(`document.querySelector('.setting[data-id=${js(id)}] .drop').dataset.open === 'false'`, `choosing ${label} closes the ${id} list`);
 }
 
+/** A point inside the glyph of a character of the first paragraph, `along` of the way through its box. */
+const glyphPoint = (index, along = 0.5) =>
+  evaluate(`(() => { const r = document.querySelector('.mms-para tspan[data-run="${index}"]').getBoundingClientRect(); return { x: r.x + r.width * ${along}, y: r.y + r.height / 2 }; })()`);
+
 /** The surfaces rise 3 px into place over 140 ms; positions and pixels are read after that. */
 const settle = () => sleep(220);
 async function openMenuAt(x, y, proves) {
@@ -365,6 +369,7 @@ try {
   {
     await evaluate("window.__ctx = []");
     await select(2);
+    const placed = await sheet("offsetAt(400, 100)");
     await openMenuAt(400, 100, "a right click on the sheet opens the menu");
     const at = await box(".menu-root");
     check(Math.abs(at.x - 400) <= 1 && Math.abs(at.y - 100) <= 1, "the menu opens at the pointer", at);
@@ -384,24 +389,57 @@ try {
     await closeAll("Esc closes the menu in one press");
     check((await focusOnSink()) && (await caretLook()) === "blinking", "closing the menu resumes the sheet: focus is back and the caret blinks");
     await typeText("X");
-    check((await sheet("text()")) === "吾輩Xは猫である。", "after the menu closes, typing goes to the sheet at the restored caret", await sheet("text()"));
+    const expected = `${"吾輩は猫である。".slice(0, placed)}X${"吾輩は猫である。".slice(placed)}`;
+    check(placed !== 2 && (await sheet("text()")) === expected, "after the menu closes, typing goes to the sheet at the caret the right click placed", [placed, await sheet("text()")]);
     await sheet("undo()");
   }
 
   {
     await select(0, 2);
-    await openMenuAt(400, 100, "the menu opens over a selection");
+    const onSelection = await glyphPoint(1);
+    await openMenuAt(onSelection.x, onSelection.y, "a right click on a selected glyph opens the menu");
     const rows = await rowsOf(".menu-root");
     check(js(rows) === js([["コピー", false], ["貼り付け", false], ["切り取り", false]]), "over a selection the menu has exactly コピー, 貼り付け and 切り取り, all enabled", rows);
     const keys = await evaluate(`[...document.querySelectorAll(".menu-root .menu-key")].map((k) => k.textContent)`);
     check(js(keys) === js(["⌘C", "⌘V", "⌘X"]), "the selection menu shows the clipboard shortcuts", keys);
     const sel = await sheet("selection()");
-    check(sel.anchor === 0 && sel.head === 2, "a right click keeps the selection", sel);
+    check(sel.anchor === 0 && sel.head === 2, "a right click inside the selection keeps it", sel);
     const copy = await rowCenter(".menu-root .menu-row", "コピー");
     await click(copy.x, copy.y);
     await waitFor(allClosed, "コピー closes the menu");
     await waitFor("navigator.clipboard.readText().then((t) => t === '吾輩').catch(() => false)", "コピー puts the selected text on the system clipboard");
     await select(0);
+  }
+
+  {
+    await sheet(`setText(${js(SAMPLE)})`);
+    await select(5, 12);
+    const inside = await glyphPoint(8);
+    await openMenuAt(inside.x, inside.y, "a right click on selected glyphs opens the menu");
+    const kept = await sheet("selection()");
+    check(kept.anchor === 5 && kept.head === 12 && js(await rowsOf(".menu-root")) === js([["コピー", false], ["貼り付け", false], ["切り取り", false]]), "a right click on the selected glyphs keeps the selection and shows the three clipboard rows", [kept, await rowsOf(".menu-root")]);
+    await closeAll("Esc closes the selection menu");
+    const outside = await glyphPoint(30, 0.25);
+    const target = await sheet(`offsetAt(${outside.x}, ${outside.y})`);
+    await openMenuAt(outside.x, outside.y, "a right click on other text opens the menu");
+    const moved = await sheet("selection()");
+    check(target === 30 && moved.anchor === 30 && moved.head === 30, "a right click on other text puts the caret where it was pressed", { target, moved });
+    const rows = await rowsOf(".menu-root");
+    check(rows.length === 8 && js(rows.filter(([label]) => label === "コピー" || label === "切り取り")) === js([["コピー", true], ["切り取り", true]]), "and shows the full menu with コピー and 切り取り disabled", rows);
+    await closeAll("Esc closes the full menu");
+    check((await sheet("selection()")).head === 30, "closing the menu keeps the caret the right click placed", await sheet("selection()"));
+
+    await sheet("setText('前後の文章です')");
+    await select(1);
+    await send("Input.imeSetComposition", { text: "ねこ", selectionStart: 2, selectionEnd: 2 });
+    const during = { selection: await sheet("selection()"), text: await sheet("text()") };
+    const far = await glyphPoint(6);
+    await rightClick(far.x, far.y);
+    await sleep(100);
+    check((await evaluate(allClosed)) && (await sheet("info().composing")) && js(await sheet("selection()")) === js(during.selection) && (await sheet("text()")) === during.text, "a right click on other text during a composition opens nothing and moves nothing", [during, await sheet("selection()")]);
+    await send("Input.insertText", { text: "猫" });
+    await sleep(50);
+    await frames();
   }
 
   {

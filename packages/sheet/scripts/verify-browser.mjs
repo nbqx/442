@@ -585,6 +585,34 @@ try {
   }
 
   {
+    await setText("あいう\nabc def ghi\n漢字かな交じり、「文」です。\n\n12345");
+    for (const [direction, align] of [["lrTb", "justify"], ["lrTb", "center"], ["tbRl", "justify"], ["tbRl", "center"]]) {
+      await appear({ direction, align });
+      await frames(2);
+      const points = await evaluate(`(() => {
+        const out = [];
+        for (const t of document.querySelectorAll(".mms-para tspan[data-run]")) {
+          const r = t.getBoundingClientRect();
+          if (r.width === 0 && r.height === 0) continue;
+          for (const f of [0.2, 0.8]) out.push({ x: r.x + r.width * f, y: r.y + r.height * f });
+        }
+        const root = document.querySelector(".mms-root").getBoundingClientRect();
+        out.push({ x: root.x + 5, y: root.y + 5 }, { x: root.right - 5, y: root.bottom - 5 }, { x: root.x + root.width / 2, y: root.y + root.height / 2 });
+        return out;
+      })()`);
+      const disagreements = [];
+      for (const point of points) {
+        const offset = await evaluate(`sheet.offsetAt(${point.x}, ${point.y})`);
+        await click(point);
+        const { head } = await evaluate("sheet.selection()");
+        if (head !== offset) disagreements.push({ point, offset, head });
+      }
+      check(points.length > 30 && disagreements.length === 0, `${direction} ${align}: offsetAt agrees with where a primary click puts the caret at ${points.length} points, glyphs and margins`, disagreements.slice(0, 3));
+    }
+    await appear({});
+  }
+
+  {
     const families = ["Hiragino Mincho ProN", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Hiragino Maru Gothic ProN", "Toppan Bunkyu Mincho", "Toppan Bunkyu Gothic", "YuMincho", "YuGothic", "Klee", "Osaka", "Tsukushi A Round Gothic"];
     const report = await evaluate(`(() => {
       const probe = sheetApi.canvasFaceProbe(document);

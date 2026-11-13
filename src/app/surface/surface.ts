@@ -1,7 +1,8 @@
-import type { SuspendToken } from "@memo/sheet";
+import { range, type SuspendToken } from "@memo/sheet";
 import type { FontFamily } from "../../host/types";
 import { DEFAULT_APPEARANCE, isValidFamilyName, type Appearance } from "../appearance";
 import type { AppContext, Branch, CommandNode, Leaf, Prompt } from "../command-types";
+import { pressKeepsSelection } from "../commands";
 import { matchesFilter } from "../match";
 import {
   FINE,
@@ -238,6 +239,12 @@ export function createSurface(deps: SurfaceDeps): SurfaceControl {
     const placed = show(menu.el, at, menu.el);
     state = { ...state, at: placed };
     render();
+  }
+
+  /** A secondary press outside the selection puts the caret where a primary click would. */
+  function pressAt(at: Point): void {
+    const offset = sheet.offsetAt(at.x, at.y);
+    if (!pressKeepsSelection(sheet.selection(), offset)) sheet.select(range(offset, offset));
   }
 
   function setMenu(next: Partial<Omit<MenuSurface, "kind" | "token">>): void {
@@ -752,7 +759,11 @@ export function createSurface(deps: SurfaceDeps): SurfaceControl {
   }
 
   return {
-    openMenu: (at) => openMenu(at),
+    openMenu: (at) => {
+      if (sheet.info().composing) return;
+      pressAt(at);
+      openMenu(at);
+    },
     invoke,
     openSettings: () => (state.kind === "menu" ? openPanel(state.at, false) : openPanel(deps.nearCaret(), true)),
     state: () => state.kind,

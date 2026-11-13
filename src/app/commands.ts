@@ -93,3 +93,9 @@ export function contextMenu(app: AppContext): readonly CommandNode[] {
   const listed = COMMANDS.children.filter((n) => n.kind === "rule" || n.hidden !== true);
   return hasSelection(app) ? listed.filter((n) => n.kind !== "rule" && n.onSelection === true) : listed;
 }
+
+/** A secondary press keeps a non-empty selection when it lands inside it, ends included. */
+export function pressKeepsSelection(selection: { readonly anchor: number; readonly head: number }, offset: number): boolean {
+  const { anchor, head } = selection;
+  return anchor !== head && offset >= Math.min(anchor, head) && offset <= Math.max(anchor, head);
+}
