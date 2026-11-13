@@ -1,7 +1,7 @@
 import { svgString, type Point, type Rect } from "@non-standardworld/stone-engine.js";
 import { blocksIn, caretOnSurface, paragraphOrigin, rectOnSurface, type Frame } from "./frame";
 import { selectionRects, type LogicalRect } from "./geometry";
-import { lastIndexAtMost, type DocLayout, type ParaLayout } from "./layout-store";
+import { paragraphsIn, type DocLayout, type ParaLayout } from "./layout-store";
 import { CLASS } from "./style";
 import { range, type EditorSelection, type TextRange } from "./text";
 
@@ -24,6 +24,15 @@ export interface Painter {
   readonly surface: HTMLElement;
   /** Returns where the caret was drawn, in surface coordinates. */
   paint(view: View): Rect;
+  /**
+   * The block range the window shows, widened by `around` window sizes on each side. Valid for the
+   * frame the surface is drawn with now.
+   */
+  blocksInView(frame: Frame, around: number): { readonly from: number; readonly to: number };
+  /** Sizes the surface for a frame, so a scroll that follows is not clamped to the old size. */
+  fit(frame: Frame): void;
+  /** Scrolls toward the end of the block axis: down in lrTb, left in tbRl. */
+  scrollBlocksBy(delta: number): void;
   /** Scrolls the caret into view. Returns true when it scrolled. */
   reveal(): boolean;
   pointOnSurface(clientX: number, clientY: number): Point;
@@ -89,22 +98,27 @@ export function createPainter(container: HTMLElement): Painter {
     return element;
   };
 
-  function shownBlocks(frame: Frame): { from: number; to: number } {
+  function blocksInView(frame: Frame, around: number): { from: number; to: number } {
     const window = scroller.getBoundingClientRect();
     const sheet = surface.getBoundingClientRect();
     return blocksIn(frame, {
-      x: window.left - sheet.left - window.width,
-      y: window.top - sheet.top - window.height,
-      width: 3 * window.width,
-      height: 3 * window.height,
+      x: window.left - sheet.left - around * window.width,
+      y: window.top - sheet.top - around * window.height,
+      width: (1 + 2 * around) * window.width,
+      height: (1 + 2 * around) * window.height,
     });
+  }
+
+  function fit(frame: Frame): void {
+    surface.style.width = `${frame.width}px`;
+    surface.style.height = `${frame.height}px`;
   }
 
   function paintParagraphs(view: View, shown: { from: number; to: number }): void {
     const placed = view.doc.paragraphs;
     const next = new Map<ParaLayout, HTMLElement[]>();
-    const first = lastIndexAtMost(placed.length, (i) => placed[i].blockStart, shown.from);
-    for (let i = first; i < placed.length && placed[i].blockStart <= shown.to; i++) {
+    const { first, last } = paragraphsIn(view.doc, shown);
+    for (let i = first; i <= last; i++) {
       const paragraph = placed[i];
       const { layout } = paragraph;
       if (layout.text === "") continue;
@@ -135,10 +149,10 @@ export function createPainter(container: HTMLElement): Painter {
     paint(view) {
       const { frame, selection } = view;
       root.dataset.direction = view.doc.resolved.key.direction;
-      surface.style.width = `${frame.width}px`;
-      surface.style.height = `${frame.height}px`;
+      fit(frame);
 
-      const shown = shownBlocks(frame);
+      // Stand-in paragraphs are never drawn, and only the window itself is sure to have none.
+      const shown = blocksInView(frame, view.doc.stale === 0 ? 1 : 0);
       paintParagraphs(view, shown);
 
       const { ranges, current } = view.highlights;
@@ -168,6 +182,14 @@ export function createPainter(container: HTMLElement): Painter {
       }
       revealPadding = view.doc.resolved.em;
       return caretBox;
+    },
+
+    blocksInView,
+    fit,
+
+    scrollBlocksBy(delta) {
+      if (root.dataset.direction === "tbRl") scroller.scrollBy(-delta, 0);
+      else scroller.scrollBy(0, delta);
     },
 
     reveal() {

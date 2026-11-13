@@ -1,9 +1,12 @@
 import { isSheetKey, type KeyStroke } from "@memo/sheet";
 import type { AppContext, Branch, CommandNode, Leaf } from "./command-types";
 
+/** A node a chord or a menu row can start. */
+export type Invocable = Exclude<CommandNode, { kind: "rule" }>;
+
 export interface Shortcut {
   readonly chord: string;
-  readonly node: CommandNode;
+  readonly node: Invocable;
 }
 
 const MODIFIER_ORDER = ["Mod", "Ctrl", "Alt", "Shift"] as const;
@@ -36,13 +39,14 @@ function strokeOf(chord: string, isMac: boolean): KeyStroke {
 export function deriveShortcuts(root: Branch, isMac: boolean): readonly Shortcut[] {
   const table = new Map<string, Shortcut>();
   const visit = (node: CommandNode): void => {
+    if (node.kind === "rule") return;
     if (node.shortcut !== undefined) {
       const chord = canonicalChord(node.shortcut);
       const existing = table.get(chord);
       if (existing !== undefined) throw new Error(`duplicate shortcut ${chord}: ${existing.node.id} and ${node.id}`);
       table.set(chord, { chord, node });
     }
-    if (node.kind === "branch" && Array.isArray(node.children)) node.children.forEach(visit);
+    if (node.kind === "branch") node.children.forEach(visit);
   };
   visit(root);
   const platform = isMac ? "mac" : "other";
@@ -80,33 +84,26 @@ export function chordOf(e: KeyLike, isMac: boolean): string {
   return canonicalChord(parts.join("+"));
 }
 
+/** Apple's order for modifier symbols. */
+const MAC_ORDER = [["Ctrl", "⌃"], ["Alt", "⌥"], ["Shift", "⇧"], ["Mod", "⌘"]] as const;
+
 export function formatChord(chord: string, isMac: boolean): string {
   const parts = chord.split(/\+(?=.)/);
   const key = parts.pop() ?? "";
-  const names = parts.map((p) => {
-    if (p === "Mod") return isMac ? "⌘" : "Ctrl+";
-    if (p === "Shift") return isMac ? "⇧" : "Shift+";
-    if (p === "Alt") return isMac ? "⌥" : "Alt+";
-    return isMac ? "⌃" : `${p}+`;
-  });
-  return `${names.join("")}${key}`;
+  if (isMac) {
+    const symbols = MAC_ORDER.filter(([name]) => parts.includes(name)).map(([, symbol]) => symbol);
+    return `${symbols.join("")}${key}`;
+  }
+  return [...parts.map((p) => (p === "Mod" ? "Ctrl" : p)), key].join("+");
 }
 
 export interface ShortcutHost {
   readonly isMac: boolean;
   composing(): boolean;
-  menuOpenAt(node: CommandNode): boolean;
-  closeMenu(): void;
-  openMenu(node: CommandNode & { readonly kind: "branch" | "prompt" }): void;
+  invoke(node: Invocable): void;
 }
 
-export function installShortcuts(
-  target: Window,
-  shortcuts: readonly Shortcut[],
-  host: ShortcutHost,
-  app: AppContext,
-  onError: (e: unknown) => void,
-): () => void {
+export function installShortcuts(target: Window, shortcuts: readonly Shortcut[], host: ShortcutHost): () => void {
   const table = new Map(shortcuts.map((s) => [s.chord, s.node]));
   const listener = (e: KeyboardEvent): void => {
     if (e.isComposing || e.keyCode === 229 || host.composing()) return;
@@ -114,14 +111,7 @@ export function installShortcuts(
     if (node === undefined) return;
     e.preventDefault();
     e.stopPropagation();
-    if (node.kind === "leaf") {
-      host.closeMenu();
-      runLeaf(node, app, onError);
-    } else if (host.menuOpenAt(node)) {
-      host.closeMenu();
-    } else {
-      host.openMenu(node);
-    }
+    host.invoke(node);
   };
   target.addEventListener("keydown", listener, { capture: true });
   return () => target.removeEventListener("keydown", listener, { capture: true });

@@ -5,9 +5,9 @@ import {
   type StoneOptions,
   type TextAlign,
 } from "@non-standardworld/stone-engine.js";
-import type { Align, Appearance, FontClass, Punctuation, TypeChoice } from "./appearance";
+import { MIN_EFFECTIVE_SIZE, type Align, type Appearance, type FontClass, type Punctuation, type TypeChoice } from "./appearance";
 
-/** Blank band on each side of the line, in em of Appearance.size. */
+/** Blank band on each side of the line, in em of the effective size. */
 export const MARGIN_EM = 2;
 
 /** Everything a paragraph layout depends on besides its text. */
@@ -26,8 +26,12 @@ export function emptyLineInline(a: Pick<Appearance, "align">, lineLength: number
 
 export interface ResolvedLayout {
   readonly key: LayoutKey;
-  /** Size of a line box along the block axis, in px. */
+  /** The effective size: Appearance.size, or smaller when preferLineLength shrinks it. The line box's size along the block axis, in px. */
   readonly em: number;
+  /** Characters on a full line at the effective size. */
+  readonly chars: number;
+  /** Which chosen value the window forced down. */
+  readonly reduced: { readonly size: boolean; readonly chars: boolean };
   /** Inline position of the caret on a line with no character, in px. */
   readonly emptyInline: number;
   /** Distance between consecutive line boxes, in px. */
@@ -85,14 +89,17 @@ export function resolveLayout(
   viewport: { readonly width: number; readonly height: number },
   fontEpoch: number,
 ): ResolvedLayout {
-  const em = a.size;
-  const margin = MARGIN_EM * em;
-  const available = (a.direction === "lrTb" ? viewport.width : viewport.height) - 2 * margin;
+  const extent = a.direction === "lrTb" ? viewport.width : viewport.height;
   const capEm = a.direction === "lrTb" ? a.maxInlineEm : a.maxColumnEm;
-  const cap = capEm === null ? Infinity : capEm * em;
-  const lineHeightScale = 1 + a.lineGap;
-  // Whole em, so full lines end flush.
-  const lineLength = Math.max(1, Math.floor(Math.min(available, cap) / em)) * em;
+  // The size at which capEm characters and the two margins exactly fill the extent.
+  const fitting = capEm === null ? Infinity : extent / (capEm + 2 * MARGIN_EM);
+  const em = a.preferLineLength && fitting < a.size ? Math.max(MIN_EFFECTIVE_SIZE, fitting) : a.size;
+  const margin = MARGIN_EM * em;
+  const availableEm = (extent - 2 * margin) / em;
+  // Whole characters, so full lines end flush. The epsilon keeps an exact fit from flooring one short.
+  const chars = Math.max(1, Math.floor(Math.min(availableEm, capEm ?? Infinity) + 1e-9));
+  const lineHeightScale = a.linePitch;
+  const lineLength = chars * em;
   const key: LayoutKey = {
     direction: a.direction,
     lineLength,
@@ -109,5 +116,6 @@ export function resolveLayout(
   };
   const linePitch = em * lineHeightScale;
   const emptyInline = emptyLineInline(a, lineLength);
-  return { key, em, emptyInline, linePitch, margin, hash: JSON.stringify([key, em, emptyInline, linePitch, margin]) };
+  const reduced = { size: em < a.size, chars: capEm !== null && chars < capEm };
+  return { key, em, chars, reduced, emptyInline, linePitch, margin, hash: JSON.stringify([key, em, emptyInline, linePitch, margin, a.preferLineLength]) };
 }

@@ -1,5 +1,8 @@
 import {
+  ALIGNS,
   DEFAULT_APPEARANCE as SHEET_DEFAULT,
+  DIRECTIONS,
+  PUNCTUATIONS,
   SIZE_STEPS,
   type Align,
   type Appearance,
@@ -10,17 +13,9 @@ import {
 } from "@memo/sheet";
 
 export type { Align, Appearance, Direction, FontClass, Punctuation, TypeChoice };
+export { ALIGNS, DIRECTIONS, PUNCTUATIONS };
 
-export const DIRECTIONS: readonly Direction[] = ["lrTb", "tbRl"];
-export const ALIGNS: readonly Align[] = ["justify", "start", "center", "end"];
-export const PUNCTUATIONS: readonly Punctuation[] = ["contextual", "full", "half"];
 export const FONT_CLASSES: readonly FontClass[] = ["serif", "sans-serif"];
-
-export const LIMITS = {
-  size: { min: 10, max: 72 },
-  lineGap: { min: 0, max: 3 },
-  measure: { min: 10, max: 100 },
-} as const;
 
 /** Hiragino Mincho on macOS. Elsewhere the core's serif chain reaches Noto Serif CJK JP and the generic serif. */
 export const DEFAULT_TYPE: TypeChoice = {
@@ -30,8 +25,6 @@ export const DEFAULT_TYPE: TypeChoice = {
 };
 
 export const DEFAULT_APPEARANCE: Appearance = { ...SHEET_DEFAULT, type: DEFAULT_TYPE };
-
-export const MEASURE_STEPS: readonly number[] = [20, 25, 30, 35, 40, 45, 50];
 
 export function measureOf(a: Appearance): number | null {
   return a.direction === "lrTb" ? a.maxInlineEm : a.maxColumnEm;
@@ -60,12 +53,13 @@ export function sameAppearance(a: Appearance, b: Appearance): boolean {
   return (
     a.direction === b.direction &&
     a.size === b.size &&
-    a.lineGap === b.lineGap &&
+    a.linePitch === b.linePitch &&
     a.align === b.align &&
     a.kinsoku === b.kinsoku &&
     a.punctuation === b.punctuation &&
     a.maxInlineEm === b.maxInlineEm &&
     a.maxColumnEm === b.maxColumnEm &&
+    a.preferLineLength === b.preferLineLength &&
     sameType(a.type, b.type)
   );
 }

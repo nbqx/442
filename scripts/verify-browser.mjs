@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { inflateSync } from "node:zlib";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -116,6 +117,8 @@ const GUARDS = `
   window.__csp = [];
   document.addEventListener("securitypolicyviolation", (e) => window.__csp.push(e.violatedDirective + " " + e.blockedURI + " " + e.sample));
   window.__ctx = [];
+  // queryLocalFonts never settles for a file:// page in headless Chrome, so the page takes the WebKit path: probing a curated list.
+  window.queryLocalFonts = undefined;
   window.addEventListener("contextmenu", (e) => window.__ctx.push(e.defaultPrevented));
 `;
 
@@ -129,13 +132,14 @@ async function load(navigate) {
 const reload = () => load(() => send("Page.reload"));
 
 const MODIFIER = { alt: 1, ctrl: 2, meta: 4, shift: 8 };
-const KEYS = { Enter: 13, Escape: 27, Backspace: 8, Tab: 9, ArrowDown: 40, ArrowUp: 38, "=": 187, 0: 48 };
+const KEYS = { Enter: 13, Escape: 27, Backspace: 8, Tab: 9, ArrowDown: 40, ArrowUp: 38, ArrowLeft: 37, ArrowRight: 39, " ": 32, "=": 187, 0: 48 };
 async function press(key, ...modifiers) {
   const mask = modifiers.reduce((sum, name) => sum + MODIFIER[name], 0);
   const letter = /^[a-z]$/i.test(key);
-  const code = letter ? `Key${key.toUpperCase()}` : key === "=" ? "Equal" : key === "0" ? "Digit0" : key;
+  const code = letter ? `Key${key.toUpperCase()}` : key === "=" ? "Equal" : key === "0" ? "Digit0" : key === " " ? "Space" : key;
   const base = { key, code, windowsVirtualKeyCode: letter ? key.toUpperCase().charCodeAt(0) : KEYS[key], modifiers: mask };
   await send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...base });
+  if (key === " ") await send("Input.dispatchKeyEvent", { type: "char", ...base, text: " " });
   await send("Input.dispatchKeyEvent", { type: "keyUp", ...base });
 }
 const typeText = (text) => send("Input.insertText", { text });
@@ -144,10 +148,64 @@ async function rightClick(x, y) {
   await send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "right", buttons: 2, clickCount: 1 });
   await send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "right", buttons: 0, clickCount: 1 });
 }
+async function moveTo(x, y) {
+  await send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+}
+async function click(x, y) {
+  await moveTo(x, y);
+  await send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", buttons: 1, clickCount: 1 });
+  await send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", buttons: 0, clickCount: 1 });
+}
 async function capture(name) {
   const { data } = await send("Page.captureScreenshot", { format: "png" });
   writeFileSync(join(shots, `${name}.png`), Buffer.from(data, "base64"));
   console.log(`shot  scripts/shots/${name}.png`);
+}
+
+/** Decodes an 8-bit RGB or RGBA PNG, as Chrome writes them, into rows of pixels. */
+function decodePng(buffer) {
+  let at = 8;
+  let width = 0;
+  let height = 0;
+  let channels = 4;
+  const chunks = [];
+  while (at < buffer.length) {
+    const length = buffer.readUInt32BE(at);
+    const type = buffer.toString("ascii", at + 4, at + 8);
+    const body = buffer.subarray(at + 8, at + 8 + length);
+    if (type === "IHDR") {
+      width = body.readUInt32BE(0);
+      height = body.readUInt32BE(4);
+      channels = body[9] === 6 ? 4 : 3;
+    } else if (type === "IDAT") chunks.push(body);
+    at += 12 + length;
+  }
+  const raw = inflateSync(Buffer.concat(chunks));
+  const stride = width * channels;
+  const out = Buffer.alloc(height * stride);
+  for (let y = 0; y < height; y++) {
+    const filter = raw[y * (stride + 1)];
+    for (let x = 0; x < stride; x++) {
+      const value = raw[y * (stride + 1) + 1 + x];
+      const left = x >= channels ? out[y * stride + x - channels] : 0;
+      const up = y > 0 ? out[(y - 1) * stride + x] : 0;
+      const corner = y > 0 && x >= channels ? out[(y - 1) * stride + x - channels] : 0;
+      const p = left + up - corner;
+      const pa = Math.abs(p - left);
+      const pb = Math.abs(p - up);
+      const pc = Math.abs(p - corner);
+      const paeth = pa <= pb && pa <= pc ? left : pb <= pc ? up : corner;
+      const predicted = [0, left, up, (left + up) >> 1, paeth][filter];
+      out[y * stride + x] = (value + predicted) & 255;
+    }
+  }
+  return { width, height, channels, pixel: (x, y) => [...out.subarray(y * stride + x * channels, y * stride + x * channels + 3)] };
+}
+
+/** The pixels of a CSS-pixel rectangle of the page, at the device scale factor. */
+async function pixels(rect) {
+  const { data } = await send("Page.captureScreenshot", { format: "png", clip: { ...rect, scale: 1 } });
+  return decodePng(Buffer.from(data, "base64"));
 }
 async function shot(name) {
   await frames();
@@ -165,12 +223,17 @@ async function shotWithCaretShown(name) {
 const sheet = (expr) => evaluate(`window.__memoSheet.${expr}`);
 const select = (start, end = start) => sheet(`select({ start: ${start}, end: ${end} })`);
 const appearance = () => sheet("appearance()");
-const menuOpen = "(() => { const m = document.querySelector('.menu'); return !!m && !m.hidden; })()";
-const menuClosed = `!(${menuOpen})`;
-const crumbIs = (text) => `document.querySelector('.menu-crumb').textContent === ${js(text)}`;
-const rows = () => evaluate("[...document.querySelectorAll('.menu-row .menu-label')].map((e) => e.textContent)");
-const menuBox = () => evaluate("(() => { const r = document.querySelector('.menu').getBoundingClientRect(); return { x: r.x, y: r.y }; })()");
-const focusInMenu = () => evaluate("document.querySelector('.menu').contains(document.activeElement)");
+const visible = (selector) => `(() => { const m = document.querySelector(${js(selector)}); return !!m && !m.hidden; })()`;
+const menuOpen = visible(".menu-root");
+const subOpen = visible(".menu-sub");
+const panelOpen = visible(".panel");
+const promptOpen = visible(".prompt");
+const allClosed = `!(${menuOpen}) && !(${subOpen}) && !(${panelOpen}) && !(${promptOpen})`;
+const box = (selector) => evaluate(`(() => { const r = document.querySelector(${js(selector)}).getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height, right: r.right, bottom: r.bottom }; })()`);
+const rowsOf = (selector) => evaluate(`[...document.querySelectorAll(${js(`${selector} .menu-row`)})].map((r) => [r.querySelector(".menu-label")?.textContent ?? r.textContent, r.disabled])`);
+const rowCenter = (selector, label) =>
+  evaluate(`(() => { const r = [...document.querySelectorAll(${js(selector)})].find((e) => e.textContent.startsWith(${js(label)})); if (!r) return null; const b = r.getBoundingClientRect(); return { x: b.x + Math.min(30, b.width / 2), y: b.y + b.height / 2, top: b.top, right: b.right, bottom: b.bottom }; })()`);
+const focusIn = (selector) => evaluate(`document.querySelector(${js(selector)}).contains(document.activeElement)`);
 const focusOnSink = () => evaluate("document.activeElement === document.querySelector('.mms-sink')");
 const caretLook = () => evaluate("document.querySelector('.mms-caret').dataset.look");
 const layout = () =>
@@ -178,18 +241,38 @@ const layout = () =>
 const glyphText = () => evaluate(`[...document.querySelectorAll(".mms-para")].map((p) => [...p.querySelectorAll("tspan[data-run]")].map((t) => t.textContent).join("")).join("\\n")`);
 const caretStep = () =>
   evaluate(`(() => { const s = window.__memoSheet; s.select({ start: 1, end: 1 }); const a = s.caretRect(); s.select({ start: 2, end: 2 }); const b = s.caretRect(); return { dx: b.x - a.x, dy: b.y - a.y, width: a.width, height: a.height }; })()`);
+const stored = () => evaluate(`JSON.parse(localStorage.getItem("memo.settings.v1") ?? "null")?.appearance ?? null`);
+const settingText = (id) => evaluate(`document.querySelector('.setting[data-id=${js(id)}] .setting-value').textContent`);
+const firstLineChars = () => evaluate(`(() => { const ys = [...document.querySelectorAll(".mms-para")][0].querySelectorAll("tspan[data-run]"); const first = ys[0].getAttribute("y"); return [...ys].filter((t) => t.getAttribute("y") === first).length; })()`);
+const glyphSize = () => evaluate(`Number(document.querySelector(".mms-para tspan[font-size]").getAttribute("font-size"))`);
 
-async function choose(branch, leaf) {
+/** The surfaces rise 3 px into place over 140 ms; positions and pixels are read after that. */
+const settle = () => sleep(220);
+async function openMenuAt(x, y, proves) {
   await sheet("focus()");
-  await rightClick(450, 350);
-  await waitFor(menuOpen, `the menu opens to choose ${branch} › ${leaf}`);
-  await typeText(branch);
-  await press("Enter");
-  await waitFor(crumbIs(branch), `Enter drills into ${branch}`);
-  await typeText(leaf);
-  await press("Enter");
-  await waitFor(menuClosed, `choosing ${leaf} closes the menu`);
-  await frames();
+  await rightClick(x, y);
+  await waitFor(menuOpen, proves);
+  await settle();
+}
+async function openPanel() {
+  await openMenuAt(450, 200, "the menu opens to reach 設定…");
+  const row = await rowCenter(".menu-root .menu-row", "設定");
+  await click(row.x, row.y);
+  await waitFor(`${panelOpen} && !(${menuOpen})`, "設定… opens the settings panel and hides the menu");
+  await settle();
+}
+async function pick(id, label) {
+  const face = await rowCenter(`.setting[data-id=${js(id)}] .drop-face`, "");
+  await click(face.x, face.y);
+  await waitFor(`document.querySelector('.setting[data-id=${js(id)}] .drop').dataset.open === 'true'`, `the ${id} list opens under its box`);
+  await waitFor(`[...document.querySelectorAll('.setting[data-id=${js(id)}] .drop-option')].some((o) => o.textContent === ${js(label)})`, `the ${id} list offers ${label}`);
+  const option = await rowCenter(`.setting[data-id=${js(id)}] .drop-option`, label);
+  await click(option.x, option.y);
+  await waitFor(`document.querySelector('.setting[data-id=${js(id)}] .drop').dataset.open === 'false'`, `choosing ${label} closes the ${id} list`);
+}
+async function closeAll(proves) {
+  await press("Escape");
+  await waitFor(allClosed, proves);
 }
 
 const SAMPLE =
@@ -209,6 +292,7 @@ try {
   await send("Emulation.setDeviceMetricsOverride", { width: WIDTH, height: HEIGHT, deviceScaleFactor: 2, mobile: false });
   await send("Emulation.setFocusEmulationEnabled", { enabled: true });
   await send("Page.addScriptToEvaluateOnNewDocument", { source: GUARDS });
+  await send("Browser.grantPermissions", { permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"] });
   {
     const loaded = once("Page.loadEventFired");
     await send("Page.navigate", { url: page.replace("?verify", "") });
@@ -232,6 +316,7 @@ try {
     check((await caretLook()) === "blinking", "the caret blinks on the blank sheet");
     const type = (await appearance()).type;
     check(js(type) === js({ japanese: "Hiragino Mincho ProN", fallback: "serif", latin: { kind: "followJapanese" } }), "the default type passed to the core is Hiragino Mincho with the serif fallback class", type);
+    check((await appearance()).preferLineLength === false, "out of the box the chosen size wins over the line's characters");
     await shotWithCaretShown("blank");
   }
 
@@ -249,91 +334,453 @@ try {
 
   {
     await evaluate("window.__ctx = []");
-    await rightClick(400, 100);
-    await waitFor(menuOpen, "a right click on the sheet opens the menu");
-    const box = await menuBox();
-    check(Math.abs(box.x - 400) <= 1 && Math.abs(box.y - 100) <= 1, "the menu opens at the pointer", box);
+    await select(2);
+    await openMenuAt(400, 100, "a right click on the sheet opens the menu");
+    const at = await box(".menu-root");
+    check(Math.abs(at.x - 400) <= 1 && Math.abs(at.y - 100) <= 1, "the menu opens at the pointer", at);
+    check(!(await evaluate(panelOpen)) && !(await evaluate(subOpen)), "a right click shows the menu alone: no settings panel and no ファイル menu");
     const ctx = await evaluate("window.__ctx");
     check(ctx.length > 0 && ctx.every((prevented) => prevented), "the browser's own context menu is suppressed on the sheet", ctx);
-    check((await focusInMenu()) && (await caretLook()) === "steady", "the open menu holds focus while the sheet is suspended with a steady caret");
-    check((await rows()).length >= 17, "the root lists the commands", (await rows()).length);
-    await typeText("書字");
-    await waitFor("document.querySelectorAll('.menu-row').length === 1", "typing filters the list");
-    check(js(await rows()) === js(["書字方向"]), "the filter leaves 書字方向", await rows());
-    await press("Enter");
-    await waitFor(crumbIs("書字方向"), "Enter drills into 書字方向");
-    check(js(await rows()) === js(["横書き", "縦書き"]), "the branch replaces the list in place", await rows());
-    await press("Escape");
-    await waitFor(crumbIs(""), "Esc goes back up to the root");
-    await press("Escape");
-    await waitFor(menuClosed, "Esc at the root closes the menu");
+    check((await focusIn(".menu-root")) && (await caretLook()) === "steady", "the open menu holds focus while the sheet is suspended with a steady caret");
+    const rows = await rowsOf(".menu-root");
+    check(
+      js(rows) === js([["ファイル", false], ["コピー", true], ["貼り付け", false], ["切り取り", true], ["すべて選択", false], ["検索…", false], ["置換…", false], ["設定…", false]]),
+      "the root lists ファイル, the clipboard, find and replace and 設定…, with cut and copy disabled without a selection",
+      rows,
+    );
+    check((await evaluate("document.querySelectorAll('.menu-root .menu-rule').length")) === 2, "two rules split the root into three groups");
+    const keys = await evaluate(`[...document.querySelectorAll(".menu-root .menu-key")].map((k) => k.textContent)`);
+    check(js(keys) === js(["›", "⌘C", "⌘V", "⌘X", "⌘A", "⌘F", "⌥⌘F", "⌘K"]), "each row shows its shortcut, and ファイル shows ›", keys);
+    await closeAll("Esc closes the menu in one press");
     check((await focusOnSink()) && (await caretLook()) === "blinking", "closing the menu resumes the sheet: focus is back and the caret blinks");
-  }
-
-  {
-    await select(2);
-    await rightClick(600, 300);
-    await waitFor(menuOpen, "the menu opens over text with the caret at offset 2");
-    await press("Escape");
-    await waitFor(menuClosed, "Esc closes it");
     await typeText("X");
     check((await sheet("text()")) === "吾輩Xは猫である。", "after the menu closes, typing goes to the sheet at the restored caret", await sheet("text()"));
     await sheet("undo()");
   }
 
   {
+    await select(0, 2);
+    await openMenuAt(400, 100, "the menu opens over a selection");
+    const rows = await rowsOf(".menu-root");
+    check(js(rows) === js([["コピー", false], ["貼り付け", false], ["切り取り", false]]), "over a selection the menu has exactly コピー, 貼り付け and 切り取り, all enabled", rows);
+    const keys = await evaluate(`[...document.querySelectorAll(".menu-root .menu-key")].map((k) => k.textContent)`);
+    check(js(keys) === js(["⌘C", "⌘V", "⌘X"]), "the selection menu shows the clipboard shortcuts", keys);
+    const sel = await sheet("selection()");
+    check(sel.anchor === 0 && sel.head === 2, "a right click keeps the selection", sel);
+    const copy = await rowCenter(".menu-root .menu-row", "コピー");
+    await click(copy.x, copy.y);
+    await waitFor(allClosed, "コピー closes the menu");
+    await waitFor("navigator.clipboard.readText().then((t) => t === '吾輩').catch(() => false)", "コピー puts the selected text on the system clipboard");
+    await select(0);
+  }
+
+  {
+    await openMenuAt(400, 100, "the menu opens without a selection for the keyboard");
+    await press("ArrowDown");
+    await press("ArrowDown");
+    check((await evaluate(`document.querySelector('.menu-root .menu-row[data-on="true"] .menu-label').textContent`)) === "貼り付け", "ArrowDown goes from ファイル to 貼り付け, skipping the disabled コピー", await evaluate(`document.querySelector('.menu-root .menu-row[data-on="true"] .menu-label')?.textContent`));
+    await press("ArrowUp");
+    await press("ArrowRight");
+    await waitFor(subOpen, "ArrowRight on ファイル opens its menu");
+    check((await evaluate(`document.querySelector('.menu-sub .menu-row[data-on="true"] .menu-label').textContent`)) === "新規", "the keys move into the ファイル menu at its first row");
+    await press("ArrowLeft");
+    await waitFor(`!(${subOpen}) && ${menuOpen}`, "ArrowLeft returns to the root and closes the ファイル menu");
+    await closeAll("Esc closes the menu from the keyboard");
+  }
+
+  {
+    await sheet(`setText(${js(SAMPLE)})`);
+    await select(SAMPLE.indexOf("書生"));
+    await frames();
+    await openMenuAt(300, 160, "the menu opens over a page of text");
+    const file = await rowCenter(".menu-root .menu-row", "ファイル");
+    await moveTo(file.x, file.y);
+    await waitFor(subOpen, "pointing at ファイル opens its menu beside the first");
+    const [root, sub, firstSub] = [await box(".menu-root"), await box(".menu-sub"), await rowCenter(".menu-sub .menu-row", "新規")];
+    check(Math.abs(sub.x - (root.right - 1)) <= 1 && Math.abs(firstSub.top - file.top) <= 1.5, "the ファイル menu sits to the right of the root with its first row level with ファイル", { root, sub, firstSub, file });
+    check((await evaluate(`document.querySelector('.menu-root .menu-row[data-open="true"] .menu-label')?.textContent`)) === "ファイル", "the ファイル row stays tinted while its menu is open");
+    check(js((await rowsOf(".menu-sub")).map(([l]) => l)) === js(["新規", "開く…", "保存", "別名で保存…"]), "the ファイル menu lists 新規, 開く…, 保存 and 別名で保存…", await rowsOf(".menu-sub"));
+    await shot("menu-file");
+    const ink = await evaluate(`(() => {
+      const probe = (v) => { const d = document.createElement("div"); d.style.color = v; document.body.append(d); const c = getComputedStyle(d).color; d.remove(); return c; };
+      const color = (sel, prop = "color") => getComputedStyle(document.querySelector(sel))[prop];
+      return {
+        ink: probe("var(--memo-ink)"), tone: probe("var(--tone)"), edge: probe("var(--edge)"),
+        glyph: color(".mms-svg", "fill"), caret: color(".mms-caret", "backgroundColor"),
+        rootRow: color(".menu-root .menu-row .menu-label"), subRow: color(".menu-sub .menu-row .menu-label"),
+        border: color(".menu-root", "borderTopColor"), subBorder: color(".menu-sub", "borderTopColor"),
+      };
+    })()`);
+    check(ink.ink === "rgb(128, 128, 128)" && ink.glyph === ink.ink && ink.caret === ink.ink, "the glyphs and the caret are the one ink property, #808080", ink);
+    check(ink.rootRow === ink.tone && ink.subRow === ink.tone && ink.tone !== ink.ink, "the menu and the ファイル menu rows are the derived tone, paler than the ink", ink);
+    check(ink.border === ink.edge && ink.subBorder === ink.edge, "the menus' outer borders are the derived edge colour", ink);
+    const caretWidth = (await sheet("caretRect()")).width;
+    check(caretWidth >= 1.5, "the caret is at least 1.5 px wide", caretWidth);
+
+    const region = { x: root.x + 2, y: root.y + 2, width: root.width - 4, height: root.height - 4 };
+    const over = await pixels(region);
+    await evaluate("document.querySelector('.mms-text').style.visibility = 'hidden'");
+    const bare = await pixels(region);
+    await evaluate("document.querySelector('.mms-text').style.visibility = ''");
+    let differing = 0;
+    for (let y = 0; y < over.height; y += 2) for (let x = 0; x < over.width; x += 2) if (js(over.pixel(x, y)) !== js(bare.pixel(x, y))) differing += 1;
+    check(over.width > 100 && differing === 0, "the menu is fully opaque: its pixels are the same with and without the text behind it", { differing, size: [over.width, over.height] });
+
+    const copy = await rowCenter(".menu-root .menu-row", "コピー");
+    await moveTo(copy.x, copy.y);
+    await waitFor(`!(${subOpen})`, "pointing straight down at コピー closes the ファイル menu");
+    await moveTo(file.x, file.y);
+    await waitFor(subOpen, "pointing at ファイル again reopens it");
+    const save = await rowCenter(".menu-sub .menu-row", "保存");
+    const steps = 12;
+    let crossedCopy = false;
+    for (let i = 1; i <= steps; i++) {
+      const x = file.x + ((save.x - file.x) * i) / steps;
+      const y = file.y + ((save.y - file.y) * i) / steps;
+      await moveTo(x, y);
+      if (await evaluate(`document.elementFromPoint(${x}, ${y})?.closest('.menu-root .menu-row')?.textContent.startsWith('コピー') ?? false`)) crossedCopy = true;
+      await sleep(16);
+    }
+    check(crossedCopy, "the diagonal path from ファイル to 保存 crosses the コピー row");
+    await waitFor(`${subOpen} && document.querySelector('.menu-sub .menu-row[data-on="true"] .menu-label')?.textContent === '保存'`, "a diagonal move from ファイル reaches 保存 without the ファイル menu closing");
+    await evaluate(`window.showSaveFilePicker = async (o) => { window.__saved = { name: "猫.txt", suggested: o.suggestedName }; return { name: "猫.txt", getFile: async () => new File([], "猫.txt"), createWritable: async () => ({ write: async (b) => { window.__saved.bytes = b.length; }, close: async () => {} }) }; }`);
+    await click(save.x, save.y);
+    await waitFor(allClosed, "choosing 保存 closes both menus");
+    await waitFor("document.title === '猫.txt' && window.__saved.bytes > 0", "保存 runs from the ファイル menu: the file is written and the title names it");
+  }
+
+  {
+    await openMenuAt(300, 160, "the menu opens again");
+    const file = await rowCenter(".menu-root .menu-row", "ファイル");
+    await moveTo(file.x, file.y);
+    await waitFor(subOpen, "the ファイル menu opens");
+    await closeAll("Esc from the ファイル menu closes both menus in one press");
+    check(await focusOnSink(), "focus is back on the sheet after Esc from the ファイル menu");
+  }
+
+  {
+    await typeText("未保存");
+    await openMenuAt(300, 160, "the menu opens over unsaved text");
+    const file = await rowCenter(".menu-root .menu-row", "ファイル");
+    await moveTo(file.x, file.y);
+    await waitFor(subOpen, "the ファイル menu opens over unsaved text");
+    const fresh = await rowCenter(".menu-sub .menu-row", "新規");
+    await click(fresh.x, fresh.y);
+    await waitFor(`document.querySelector('.menu-sub .menu-row .menu-label').textContent === '破棄して新規'`, "新規 over unsaved text asks inside the ファイル menu instead of discarding");
+    check(js((await rowsOf(".menu-sub")).map(([l]) => l)) === js(["破棄して新規", "やめる"]), "the question is two rows: discard and continue, or cancel", await rowsOf(".menu-sub"));
+    check((await sheet("text()")).includes("未保存"), "asking leaves the text untouched");
+    const cancel = await rowCenter(".menu-sub .menu-row", "やめる");
+    await click(cancel.x, cancel.y);
+    await waitFor(`document.querySelector('.menu-sub .menu-row .menu-label').textContent === '新規'`, "やめる goes back to the ファイル rows");
+    check((await sheet("text()")).includes("未保存"), "やめる keeps the text");
+    await closeAll("Esc closes the menu after cancelling");
+
+    await press("n", "meta");
+    await waitFor(`${subOpen} && document.querySelector('.menu-sub .menu-row .menu-label').textContent === '破棄して新規'`, "Mod+N over unsaved text asks too, in the ファイル menu near the caret");
+    const discard = await rowCenter(".menu-sub .menu-row", "破棄して新規");
+    await click(discard.x, discard.y);
+    await waitFor("window.__memoSheet.text() === '' && document.title === '無題'", "破棄して新規 discards the text and starts an untitled sheet");
+    check(await evaluate(allClosed), "the menus close after discarding");
+  }
+
+  {
     await sheet(`setText(${js(SAMPLE)})`);
     await select(0);
     await shotWithCaretShown("horizontal");
+    await openPanel();
+    const [panel, ...rows] = [await box(".panel"), ...(await evaluate(`[...document.querySelectorAll(".setting")].map((r) => { const b = r.getBoundingClientRect(); return { top: b.top, bottom: b.bottom }; })`))];
+    check(Math.abs(panel.x - 450) <= 1 && Math.abs(panel.y - 200) <= 1, "the panel opens where the menu stood", panel);
+    check(rows.length === 9 && rows.every((r, i) => i === 0 || r.top >= rows[i - 1].bottom - 3.5), "the panel's nine rows are stacked, each below the one before", rows);
+    const names = await evaluate(`[...document.querySelectorAll(".setting")].map((r) => r.querySelector(".setting-name")?.textContent || r.textContent)`);
+    check(js(names) === js(["文字サイズ", "行送り", "行の文字数", "行の文字数を優先", "揃え", "組方向", "書体", "禁則", "約物の詰め"]), "the panel lists the settings in the table's order", names);
+    const values = await evaluate(`[...document.querySelectorAll(".setting-value")].map((v) => v.textContent)`);
+    check(js(values) === js(["18px", "1.90字", "40字"]), "continuous values show their number with the unit, 行送り at 1.90字", values);
+    const lines = await evaluate(`(() => { const ys = [...new Set([...document.querySelectorAll(".mms-para")][0].querySelectorAll("tspan[data-run]").values().map((t) => Number(t.getAttribute("y"))))]; return ys.slice(0, 2); })()`);
+    check(lines.length === 2 && Math.abs(lines[1] - lines[0] - 1.9 * 18) < 0.01, "two consecutive lines on the sheet are 1.90 × 18 px apart", lines);
+    const tones = await evaluate(`(() => { const c = (s) => getComputedStyle(document.querySelector(s)).color; return [c(".setting-name"), c(".setting-value"), c(".drop-face"), c(".menu-root .menu-row .menu-label")]; })()`);
+    check(new Set(tones).size === 1, "a setting name, a setting value, a dropdown face and a menu row share one tone", tones);
+    const face = await evaluate(`(() => { const f = document.querySelector('.setting[data-id="type"] .drop-face'); return { text: f.textContent, fits: f.scrollWidth <= f.clientWidth }; })()`);
+    check(face.text === "Hiragino Mincho ProN" && face.fits, "the typeface face shows the family name in full", face);
+    check(await focusIn(".panel"), "the panel takes keyboard focus");
+    await shot("panel");
+
+    const panelRegion = { x: panel.x + 2, y: panel.y + 2, width: panel.width - 4, height: panel.height - 4 };
+    const over = await pixels(panelRegion);
+    await evaluate("document.querySelector('.mms-text').style.visibility = 'hidden'");
+    const bare = await pixels(panelRegion);
+    await evaluate("document.querySelector('.mms-text').style.visibility = ''");
+    let differing = 0;
+    for (let y = 0; y < over.height; y += 2) for (let x = 0; x < over.width; x += 2) if (js(over.pixel(x, y)) !== js(bare.pixel(x, y))) differing += 1;
+    check(differing === 0, "the panel is fully opaque over text", { differing });
+  }
+
+  {
+    const row = await rowCenter('.setting[data-id="size"]', "文字サイズ");
+    const before = await layout();
+    const layouts = new Set([before]);
+    const sizes = [];
+    await moveTo(row.x, row.y);
+    await send("Input.dispatchMouseEvent", { type: "mousePressed", x: row.x, y: row.y, button: "left", buttons: 1, clickCount: 1 });
+    for (let i = 1; i <= 10; i++) {
+      await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: row.x + i * 6, y: row.y, button: "left", buttons: 1 });
+      await frames(1);
+      layouts.add(await layout());
+      sizes.push((await appearance()).size);
+    }
+    check(layouts.size >= 5, "dragging 文字サイズ changes where the glyphs are drawn across several frames", layouts.size);
+    check(sizes.some((s) => !Number.isInteger(s)) && sizes.every((s, i) => i === 0 || s >= sizes[i - 1]), "while dragging, the size moves continuously, not in whole steps", sizes);
+    const mid = await settingText("size");
+    check(/^\d+\.\dpx$|^\d+px$/.test(mid), "the row shows the moving size with its unit", mid);
+    await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: row.x + 60, y: row.y, button: "left", buttons: 0, clickCount: 1 });
+    await waitFor("Number.isInteger(window.__memoSheet.appearance().size) && window.__memoSheet.appearance().size > 18", "on release the size settles on a whole pixel above 18");
+    const settledSize = (await appearance()).size;
+    check((await stored())?.size === settledSize, "the release persists the settled size", { stored: await stored(), settledSize });
+    await closeAll("Esc closes the panel after the drag");
+    await reload();
+    check((await appearance()).size === settledSize, "the settled size survives a reload", (await appearance()).size);
+    await press("0", "meta");
+    await waitFor("window.__memoSheet.appearance().size === 18", "Mod+0 returns to the standard size for the checks that follow");
+  }
+
+  {
+    await sheet(`setText(${js(SAMPLE)})`);
+    await openPanel();
+    const name = await rowCenter('.setting[data-id="align"] .setting-name', "揃え");
+    await click(name.x, name.y);
+    await waitFor(`document.querySelector('.setting[data-id="align"] .drop').dataset.open === 'true'`, "clicking the 揃え name opens its list");
+    await click(name.x, name.y);
+    await waitFor(`document.querySelector('.setting[data-id="align"] .drop').dataset.open === 'false'`, "a second click closes it");
+    const arrow = await box('.setting[data-id="align"] .drop-face');
+    await click(arrow.right - 4, arrow.y + arrow.height / 2);
+    await waitFor(`document.querySelector('.setting[data-id="align"] .drop').dataset.open === 'true'`, "clicking the ▾ opens the list");
+    const kinsokuName = await rowCenter('.setting[data-id="kinsoku"] .setting-name', "禁則");
+    await click(kinsokuName.x, kinsokuName.y);
+    await waitFor(`document.querySelector('.setting[data-id="kinsoku"] .drop').dataset.open === 'true' && document.querySelector('.setting[data-id="align"] .drop').dataset.open === 'false'`, "opening another list closes the first");
+    const face = await rowCenter('.setting[data-id="align"] .drop-face', "");
+    await click(face.x, face.y);
+    await waitFor(`document.querySelector('.setting[data-id="align"] .drop').dataset.open === 'true'`, "clicking the 揃え box opens its list");
+    const [faceBox, list] = [await box('.setting[data-id="align"] .drop-face'), await box('.setting[data-id="align"] .drop-list')];
+    check(list.y >= faceBox.bottom && Math.abs(list.width - faceBox.width) <= 1, "the list opens directly under the box at the same width", { faceBox, list });
+    const checked = await evaluate(`[...document.querySelectorAll('.setting[data-id="align"] .drop-option')].filter((o) => o.dataset.chosen === "true").map((o) => o.textContent)`);
+    check(js(checked) === js(["両端揃え"]), "the chosen option carries the ✓", checked);
+    const center = await rowCenter('.setting[data-id="align"] .drop-option', "中央揃え");
+    await moveTo(center.x, center.y);
+    await waitFor("window.__memoSheet.appearance().align === 'center'", "pointing at 中央揃え previews it on the sheet");
+    check((await stored())?.align !== "center", "the preview is not persisted");
+    await moveTo(center.x + 400, center.y + 200);
+    await waitFor("window.__memoSheet.appearance().align === 'justify'", "leaving the list restores the committed alignment");
+    await moveTo(center.x, center.y);
+    await waitFor("window.__memoSheet.appearance().align === 'center'", "pointing again previews again");
+    await closeAll("Esc closes the panel and the open list in one press");
+    check((await appearance()).align === "justify", "Esc restores the alignment that was only previewed", (await appearance()).align);
+  }
+
+  {
+    await openPanel();
+    const face = await rowCenter('.setting[data-id="align"] .drop-face', "");
+    await click(face.x, face.y);
+    const [list, end] = [await box('.setting[data-id="align"] .drop-list'), await box('.setting[data-id="align"] .drop-option:last-child')];
+    check(Math.abs(end.right - (list.right - 1)) <= 1 && Math.abs(end.bottom - (list.bottom - 1)) <= 1, "the last option reaches the list's right and bottom edges, so the list has no dead band", { list, end });
+    await click(end.right - 1, end.bottom - 1);
+    await waitFor("window.__memoSheet.appearance().align === 'end'", "a click in the far corner of a row chooses it");
+    const size = await evaluate(`(() => { const o = getComputedStyle(document.querySelector('.drop-option')); const n = getComputedStyle(document.querySelector('.setting-name')); return [o.fontSize === n.fontSize, o.fontWeight]; })()`);
+    check(size[0] && size[1] === "400", "options use the names' type: the same size, regular weight", size);
+    await pick("align", "両端揃え");
+    await closeAll("Esc closes the panel");
+  }
+
+  {
+    await openPanel();
+    const row = await rowCenter('.setting[data-id="linePitch"]', "行送り");
+    await moveTo(row.x, row.y);
+    await send("Input.dispatchMouseEvent", { type: "mousePressed", x: row.x, y: row.y, button: "left", buttons: 1, clickCount: 1 });
+    for (let i = 1; i <= 4; i++) await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: row.x + i * 10, y: row.y, button: "left", buttons: 1 });
+    await frames(3);
+    check((await appearance()).linePitch > 1.9, "dragging 行送り widens the pitch on the sheet", (await appearance()).linePitch);
+    await press("Escape");
+    await waitFor(allClosed, "Esc during a drag closes the panel in one press");
+    await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: row.x + 40, y: row.y, button: "left", buttons: 0, clickCount: 1 });
+    await frames(3);
+    check((await appearance()).linePitch === 1.9 && (await stored())?.linePitch === 1.9, "Esc during a drag restores the line pitch and persists nothing", [await appearance(), await stored()]);
+  }
+
+  {
+    await openPanel();
+    const face = await rowCenter('.setting[data-id="type"] .drop-face', "");
+    await click(face.x, face.y);
+    await waitFor(`document.querySelectorAll('.setting[data-id="type"] .drop-option').length > 0`, "the typeface list fills from the font catalog");
+    check(await evaluate(`document.activeElement === document.querySelector('.setting[data-id="type"] .drop-filter')`), "the typeface list puts a filter input at its top and focuses it");
+    await shot("panel-typeface");
+    await typeText("Hiragino");
+    await waitFor(`[...document.querySelectorAll('.setting[data-id="type"] .drop-option')].every((o) => o.textContent.includes("Hiragino"))`, "typing in the filter narrows the families");
+    await closeAll("Esc closes the typeface list and the panel");
+  }
+
+  {
+    await sheet(`setText(${js(SAMPLE)})`);
     const horizontal = await layout();
     const lrTb = await caretStep();
     check(lrTb.dx > 10 && lrTb.dy === 0, "in horizontal writing the next character is to the right", lrTb);
-
-    await choose("書字方向", "縦書き");
-    check((await appearance()).direction === "tbRl", "choosing 縦書き changes the appearance's direction", (await appearance()).direction);
-    check((await evaluate("document.querySelector('.mms-root').dataset.direction")) === "tbRl", "the sheet is drawn in vertical writing");
+    await openPanel();
+    await pick("direction", "縦書き");
+    await waitFor("document.querySelector('#sheet').classList.contains('turning')", "switching 組方向 fades the sheet out");
+    await waitFor("window.__memoSheet.appearance().direction === 'tbRl' && document.querySelector('.mms-root').dataset.direction === 'tbRl'", "after the fade the sheet is laid out vertically");
+    await waitFor("!document.querySelector('#sheet').classList.contains('turning')", "and fades back in");
+    const transform = await evaluate("getComputedStyle(document.querySelector('#sheet')).transform");
+    check(transform === "none", "the sheet is never rotated", transform);
+    check(await evaluate(panelOpen), "the panel stays open over the vertical text");
+    await frames(20);
+    await shot("panel-vertical");
+    await closeAll("Esc closes the panel over vertical text");
     const tbRl = await caretStep();
     check(tbRl.dx === 0 && tbRl.dy > 10 && tbRl.width > tbRl.height, "in vertical writing the next character is below and the caret is a horizontal bar", tbRl);
     check((await layout()) !== horizontal, "the vertical layout places the glyphs differently");
-    await select(0);
-    await shotWithCaretShown("vertical");
     await reload();
     check((await appearance()).direction === "tbRl", "the vertical direction survives a reload", (await appearance()).direction);
-    check((await evaluate("document.querySelector('.mms-root').dataset.direction")) === "tbRl", "the reloaded sheet is drawn vertically");
-    await choose("書字方向", "横書き");
+    await openPanel();
+    await pick("direction", "横書き");
+    await waitFor("window.__memoSheet.appearance().direction === 'lrTb'", "横書き returns to horizontal writing");
+    await closeAll("Esc closes the panel");
   }
 
   {
     const settings = [
-      ["揃え", "中央揃え", "了。", (a) => a.align === "center", "align is center"],
-      ["禁則", "しない", `${"あ".repeat(39)}い。`, (a) => a.kinsoku === false, "kinsoku is off"],
-      ["約物の詰め", "常に全角", "「あ」、「い」。（う）", (a) => a.punctuation === "full", "punctuation is full"],
-      ["行の長さ", "20字", "あ".repeat(30), (a) => a.maxInlineEm === 20, "maxInlineEm is 20"],
+      ["align", "中央揃え", "了。", (a) => a.align === "center", "align is center"],
+      ["kinsoku", "しない", `${"あ".repeat(39)}い。`, (a) => a.kinsoku === false, "kinsoku is off"],
+      ["punctuation", "なし", "「あ」、「い」。（う）", (a) => a.punctuation === "full", "punctuation is full"],
     ];
-    for (const [branch, leaf, text, holds, what] of settings) {
+    for (const [id, label, text, holds, what] of settings) {
       await sheet(`setText(${js(text)})`);
       await frames();
       const before = await layout();
-      await choose(branch, leaf);
-      check(holds(await appearance()), `choosing ${branch} › ${leaf} changes the appearance: ${what}`, await appearance());
-      check((await layout()) !== before, `choosing ${branch} › ${leaf} changes where the glyphs are drawn`, [before, await layout()]);
+      await openPanel();
+      await pick(id, label);
+      await closeAll(`Esc closes the panel after choosing ${label}`);
+      check(holds(await appearance()), `choosing ${label} changes the appearance: ${what}`, await appearance());
+      check((await layout()) !== before, `choosing ${label} changes where the glyphs are drawn`, [before, await layout()]);
     }
     await reload();
     const kept = await appearance();
-    check(kept.align === "center" && !kept.kinsoku && kept.punctuation === "full" && kept.maxInlineEm === 20, "every chosen setting survives a reload", kept);
-    await choose("揃え", "両端揃え");
-    await choose("禁則", "する");
-    await choose("約物の詰め", "前後を見て詰める");
-    await choose("行の長さ", "40字");
+    check(kept.align === "center" && !kept.kinsoku && kept.punctuation === "full", "every chosen setting survives a reload", kept);
+    await openPanel();
+    await pick("align", "両端揃え");
+    await pick("kinsoku", "する");
+    await pick("punctuation", "連続するときのみ");
+    await closeAll("Esc closes the panel after restoring the defaults");
+  }
+
+  {
+    await sheet(`setText(${js(SAMPLE)})`);
+    await select(5, 9);
+    const defaults = await appearance();
+    const defaultLayout = await layout();
+    const history = await sheet("info().canUndo");
+    await press("k", "meta");
+    await waitFor(panelOpen, "Mod+K opens the panel over a selection");
+    await settle();
+    await pick("align", "中央揃え");
+    await pick("punctuation", "すべて");
+    const check1 = await rowCenter('.setting[data-id="preferLineLength"]', "");
+    await click(check1.x + 100, check1.y);
+    await pick("direction", "縦書き");
+    await waitFor("window.__memoSheet.appearance().direction === 'tbRl'", "the direction is vertical before the reset");
+    const gapRow = await rowCenter('.setting[data-id="linePitch"]', "行送り");
+    await moveTo(gapRow.x, gapRow.y);
+    await send("Input.dispatchMouseEvent", { type: "mousePressed", x: gapRow.x, y: gapRow.y, button: "left", buttons: 1, clickCount: 1 });
+    await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: gapRow.x + 40, y: gapRow.y, button: "left", buttons: 1 });
+    await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: gapRow.x + 40, y: gapRow.y, button: "left", buttons: 0, clickCount: 1 });
+    await waitFor("window.__memoSheet.appearance().linePitch > 1.9", "the line pitch is wider before the reset");
+    const changed = await appearance();
+    check(changed.align === "center" && changed.punctuation === "half" && changed.preferLineLength && changed.direction === "tbRl", "several settings, the box and the direction differ from the defaults", changed);
+    const face = await rowCenter('.setting[data-id="align"] .drop-face', "");
+    await click(face.x, face.y);
+    await waitFor(`document.querySelector('.setting[data-id="align"] .drop').dataset.open === 'true'`, "a list is open before the reset");
+    const reset = await rowCenter(".panel-reset", "デフォルト");
+    await click(reset.x, reset.y);
+    await waitFor(`document.querySelector('.setting[data-id="align"] .drop').dataset.open === 'false'`, "デフォルトにする closes the open list");
+    await waitFor(`JSON.stringify(window.__memoSheet.appearance()) === ${js(JSON.stringify(defaults))}`, "デフォルトにする returns appearance() to the default value, easing and fading there", 4000);
+    await sleep(300);
+    await frames(3);
+    check((await layout()) === defaultLayout, "the layout after the reset matches the default layout");
+    check(js(await stored()) === js(defaults), "the defaults are persisted", await stored());
+    const selection = await sheet("selection()");
+    check((await sheet("text()")) === SAMPLE && selection.anchor === 5 && selection.head === 9 && (await sheet("info().canUndo")) === history, "the reset leaves the text, the selection and the undo history alone", selection);
+    await closeAll("Esc closes the panel after the reset");
+    await reload();
+    check(js(await appearance()) === js(defaults), "the defaults survive a reload", await appearance());
+  }
+
+  {
+    await sheet(`setText(${js(SAMPLE)})`);
+    await select(10);
+    await press("k", "meta");
+    await waitFor(panelOpen, "Mod+K opens the settings panel");
+    await settle();
+    const [caret, panel] = [await sheet("caretRect()"), await box(".panel")];
+    check(Math.abs(panel.x - caret.x) <= 1 && panel.y >= caret.y + caret.height && panel.y <= caret.y + caret.height + 8, "Mod+K opens the panel just below the caret", { panel, caret });
+    check(await evaluate(`document.querySelector('.setting[data-id="size"]').dataset.on === 'true'`), "the keyboard starts on the first row");
+    await press("ArrowDown");
+    check(await evaluate(`document.querySelector('.setting[data-id="linePitch"]').dataset.on === 'true'`), "ArrowDown moves to 行送り");
+    const gap = (await appearance()).linePitch;
+    await press("ArrowRight");
+    await waitFor(`window.__memoSheet.appearance().linePitch === ${Math.round((gap + 0.05) * 100) / 100}`, "ArrowRight on 行送り widens it by one step on the sheet");
+    check((await stored()).linePitch === Math.round((gap + 0.05) * 100) / 100, "a keyboard step is persisted", await stored());
+    await shot("panel-keyboard");
+    await press("ArrowLeft");
+    await waitFor(`window.__memoSheet.appearance().linePitch === ${gap}`, "ArrowLeft narrows it back");
+    for (let i = 0; i < 3; i++) await press("ArrowDown");
+    await press("Enter");
+    await waitFor(`document.querySelector('.setting[data-id="align"] .drop').dataset.open === 'true'`, "Enter on 揃え opens its list");
+    await press("ArrowDown");
+    await waitFor("window.__memoSheet.appearance().align === 'start'", "ArrowDown in the list previews the next option");
+    await press("Escape");
+    await waitFor(allClosed, "Esc closes the panel from an open list");
+    check((await appearance()).align === "justify", "Esc restores the previewed alignment", (await appearance()).align);
+    check(await focusOnSink(), "focus returns to the sheet after the panel");
+    await press("k", "meta");
+    await waitFor(panelOpen, "Mod+K opens the panel again");
+    await press("k", "meta");
+    await waitFor(allClosed, "Mod+K again closes it");
+  }
+
+  {
+    await send("Emulation.setDeviceMetricsOverride", { width: 560, height: HEIGHT, deviceScaleFactor: 2, mobile: false });
+    await sheet(`setText(${js("あ".repeat(120))})`);
+    await frames(3);
+    const sizeFirst = { chars: await firstLineChars(), size: await glyphSize(), info: await sheet("info()") };
+    check(sizeFirst.size === 18 && sizeFirst.chars < 40 && sizeFirst.info.reduced.chars, "in a narrow window with the box off, the glyphs keep 18 px and the line gets fewer than 40 characters", sizeFirst);
+    await openPanel();
+    check(/^\d+字 自動$/.test(await settingText("measure")), "the 行の文字数 row shows the effective count marked 自動", await settingText("measure"));
+    const box = await rowCenter('.setting[data-id="preferLineLength"]', "");
+    await click(box.x + 100, box.y);
+    await waitFor("window.__memoSheet.appearance().preferLineLength === true", "clicking the 行の文字数を優先 row turns it on");
+    await frames(3);
+    const charsFirst = { chars: await firstLineChars(), size: await glyphSize(), info: await sheet("info()") };
+    check(charsFirst.chars === 40 && charsFirst.size < 18 && charsFirst.info.reduced.size, "with the box on, the line keeps 40 characters at a smaller glyph size", charsFirst);
+    check(/^\d+(\.\d)?px 自動$/.test(await settingText("size")), "the 文字サイズ row shows the effective size marked 自動", await settingText("size"));
+    check(await evaluate(`document.querySelector('.setting[data-id="preferLineLength"] .setting-box').dataset.checked === 'true'`), "the box is filled when on");
+    await shot("panel-narrow");
+    await closeAll("Esc closes the panel in the narrow window");
+    await reload();
+    check((await appearance()).preferLineLength === true, "行の文字数を優先 survives a reload");
+    await sheet("focus()");
+    await press("k", "meta");
+    await waitFor(panelOpen, "Mod+K opens the panel to turn the box off");
+    for (let i = 0; i < 3; i++) await press("ArrowDown");
+    await press(" ");
+    await waitFor("window.__memoSheet.appearance().preferLineLength === false", "Space toggles the box from the keyboard");
+    await closeAll("Esc closes the panel");
+    await send("Emulation.setDeviceMetricsOverride", { width: WIDTH, height: HEIGHT, deviceScaleFactor: 2, mobile: false });
   }
 
   {
     await sheet(`setText(${js(SAMPLE)})`);
     await frames();
     const before = await layout();
+    const size = (await appearance()).size;
     await press("=", "meta");
     await frames();
-    check((await appearance()).size === 20, "Mod+= enlarges the type from 18 to the next step, 20", (await appearance()).size);
+    check((await appearance()).size > size, "Mod+= enlarges the type to the next step", (await appearance()).size);
     check((await layout()) !== before, "the larger size relays the glyphs");
     await press("0", "meta");
     await frames();
@@ -346,51 +793,53 @@ try {
     await frames();
     const caret = await sheet("caretRect()");
     await press("f", "meta");
-    await waitFor(menuOpen, "Mod+F opens the find prompt");
-    const box = await menuBox();
-    check(Math.abs(box.x - caret.x) <= 1 && box.y >= caret.y + caret.height && box.y <= caret.y + caret.height + 8, "the find prompt opens just below the caret", { box, caret });
+    await waitFor(promptOpen, "Mod+F opens the find panel");
+    await settle();
+    const at = await box(".prompt");
+    check(Math.abs(at.x - caret.x) <= 1 && at.y >= caret.y + caret.height && at.y <= caret.y + caret.height + 8, "the find panel opens just below the caret", { at, caret });
+    const look = await evaluate(`(() => { const s = getComputedStyle(document.querySelector(".prompt")); return [s.backgroundColor, s.borderTopWidth, s.boxShadow, s.borderRadius]; })()`);
+    check(js(look) === js(["rgb(255, 255, 255)", "1px", "none", "0px"]), "the find panel has the same look: white, a 1 px edge, no shadow, square corners", look);
     await typeText("猫");
     await waitFor("document.querySelectorAll('.mms-highlight, .mms-highlight-current').length === 2", "typing in find highlights both matches on the sheet");
     const found = await sheet("selection()");
-    check(found.anchor === 4 && found.head === 5 && (await focusInMenu()), "select() works while suspended: the next match is selected with focus still in the prompt", found);
-    check((await evaluate("document.querySelectorAll('.mms-selection').length")) === 1, "the selected match is painted while the menu has focus");
-    check((await evaluate("document.querySelector('.menu-status').textContent")) === "2 / 2", "the status counts the matches", await evaluate("document.querySelector('.menu-status').textContent"));
+    check(found.anchor === 4 && found.head === 5 && (await focusIn(".prompt")), "select() works while suspended: the next match is selected with focus still in the panel", found);
+    check((await evaluate("document.querySelectorAll('.mms-selection').length")) === 1, "the selected match is painted while the panel has focus");
+    check((await evaluate("document.querySelector('.prompt-status').textContent")) === "2 / 2", "the status counts the matches", await evaluate("document.querySelector('.prompt-status').textContent"));
     await press("Enter");
     check((await sheet("selection()")).anchor === 0, "Enter goes to the next match, wrapping", await sheet("selection()"));
     await press("Escape");
-    await waitFor(menuClosed, "Esc closes the find prompt");
+    await waitFor(allClosed, "Esc closes the find panel");
     const restored = await sheet("selection()");
     check(restored.anchor === 1 && restored.head === 1, "Esc restores the selection from before the search", restored);
     check((await evaluate("document.querySelectorAll('.mms-highlight, .mms-highlight-current').length")) === 0, "Esc clears the highlights");
     check(await focusOnSink(), "the sheet has focus again after find");
-  }
 
-  {
-    await press("k", "meta");
-    await waitFor(menuOpen, "Mod+K opens the menu");
-    const caret = await sheet("caretRect()");
-    const box = await menuBox();
-    check(Math.abs(box.x - caret.x) <= 1 && box.y >= caret.y + caret.height && box.y <= caret.y + caret.height + 8, "Mod+K opens the menu just below the caret", { box, caret });
-    await press("k", "meta");
-    await waitFor(menuClosed, "Mod+K again closes it");
+    await openMenuAt(300, 100, "the menu opens to reach 検索…");
+    const find = await rowCenter(".menu-root .menu-row", "検索");
+    await click(find.x, find.y);
+    await waitFor(`${promptOpen} && !(${menuOpen})`, "検索… in the menu opens the find panel in its place");
+    await settle();
+    const where = await box(".prompt");
+    check(Math.abs(where.x - 300) <= 1 && Math.abs(where.y - 100) <= 1, "the find panel takes the menu's place", where);
+    await closeAll("Esc closes the find panel opened from the menu");
   }
 
   {
     await sheet("setText('')");
     await typeText("猫と犬と猫");
     await press("f", "meta", "alt");
-    await waitFor(menuOpen, "Mod+Alt+F opens the replace prompt");
-    check((await evaluate("document.querySelectorAll('.menu-field').length")) === 2, "replace shows two fields");
+    await waitFor(promptOpen, "Mod+Alt+F opens the replace panel");
+    check((await evaluate("document.querySelectorAll('.prompt-field').length")) === 2, "replace shows two fields");
     await typeText("猫");
     await press("Tab");
-    check(await evaluate("document.activeElement === document.querySelectorAll('.menu-field')[1]"), "Tab moves to the replacement field");
+    check(await evaluate("document.activeElement === document.querySelectorAll('.prompt-field')[1]"), "Tab moves to the replacement field");
     await typeText("鳥");
     await press("Enter");
-    check((await sheet("text()")) === "鳥と犬と猫" && (await focusInMenu()), "edit() works while suspended: Enter replaces the current match with focus in the prompt", await sheet("text()"));
+    check((await sheet("text()")) === "鳥と犬と猫" && (await focusIn(".prompt")), "edit() works while suspended: Enter replaces the current match with focus in the panel", await sheet("text()"));
     await press("Enter", "alt");
     await waitFor("window.__memoSheet.text() === '鳥と犬と鳥'", "Alt+Enter replaces every remaining match");
     await press("Escape");
-    await waitFor(menuClosed, "Esc closes the replace prompt");
+    await waitFor(allClosed, "Esc closes the replace panel");
     await press("z", "meta");
     check((await sheet("text()")) === "鳥と犬と猫", "one Mod+Z undoes the whole replace all", await sheet("text()"));
     await press("z", "meta");
@@ -413,10 +862,11 @@ try {
     await press("k", "meta");
     await press("=", "meta");
     await press("f", "meta");
+    await press("n", "meta");
     await rightClick(300, 300);
     await sleep(100);
     check(await focusOnSink(), "a right click during a composition leaves focus in the sheet, so the composition is not committed by a blur");
-    check(!(await evaluate(menuOpen)), "no shortcut and no right click opens the menu during a composition");
+    check(await evaluate(allClosed), "no shortcut and no right click opens the menu, the panel or find during a composition");
     check((await appearance()).size === sizeBefore && (await sheet("info().composing")), "Mod+= does not fire during a composition, and the composition goes on");
     await send("Input.insertText", { text: "猫" });
     await sleep(50);
@@ -439,7 +889,7 @@ try {
     check((await sheet("selection()")).head === 0, "Ctrl+A reaches the sheet as line start", await sheet("selection()"));
     await press("a", "meta");
     const all = await sheet("selection()");
-    check(all.anchor === 0 && all.head === 11 && (await evaluate(menuClosed)), "Mod+A selects all in the sheet and opens nothing", all);
+    check(all.anchor === 0 && all.head === 11 && (await evaluate(allClosed)), "Mod+A selects all in the sheet and opens nothing", all);
     await select(0);
   }
 
@@ -450,17 +900,6 @@ try {
     await reload();
     await waitFor("window.__memoSheet.text() === '下書き'", "the draft is restored after a reload");
     await waitFor("document.title === '● 無題'", "the restored draft is shown as unsaved");
-  }
-
-  {
-    await sheet(`setText(${js(SAMPLE)})`);
-    await select(SAMPLE.indexOf("書生"));
-    await frames();
-    await rightClick(470, 140);
-    await waitFor(menuOpen, "the menu opens over a page of text for the screenshot");
-    await shot("menu");
-    await press("Escape");
-    await waitFor(menuClosed, "Esc closes the menu after the screenshot");
   }
 
   {
@@ -484,13 +923,17 @@ try {
     await press("y", "ctrl");
     check((await sheet("text()")) === "一行目\n二行目。", "off macOS Ctrl+Y redoes in the sheet", await sheet("text()"));
     await press("k", "ctrl");
-    await waitFor(menuOpen, "off macOS Ctrl+K opens the menu");
-    await typeText("新規");
-    const hint = await evaluate("document.querySelector('.menu-row .menu-hint').textContent");
-    check(hint === "", "off macOS the 新規 row shows no shortcut, since Ctrl+N belongs to the sheet", hint);
-    await press("Escape");
-    await press("Escape");
-    await waitFor(menuClosed, "Esc closes the menu off macOS");
+    await waitFor(panelOpen, "off macOS Ctrl+K opens the settings panel");
+    await closeAll("Esc closes the panel off macOS");
+    await openMenuAt(300, 160, "off macOS a right click opens the menu");
+    const keys = await evaluate(`[...document.querySelectorAll(".menu-root .menu-key")].map((k) => k.textContent)`);
+    check(keys.includes("Ctrl+Shift+A") && keys.includes("Ctrl+Alt+F"), "off macOS the hints use Ctrl and name Ctrl+Shift+A for すべて選択", keys);
+    const file = await rowCenter(".menu-root .menu-row", "ファイル");
+    await moveTo(file.x, file.y);
+    await waitFor(subOpen, "off macOS the ファイル menu opens");
+    const fresh = await evaluate(`[...document.querySelectorAll(".menu-sub .menu-row")].find((r) => r.textContent.startsWith("新規")).querySelector(".menu-key").textContent`);
+    check(fresh === "", "off macOS the 新規 row shows no shortcut, since Ctrl+N belongs to the sheet", fresh);
+    await closeAll("Esc closes the menus off macOS");
     await send("Emulation.setUserAgentOverride", { userAgent: ua, platform: "MacIntel" });
   }
 

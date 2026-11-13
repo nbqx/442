@@ -2,36 +2,38 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_APPEARANCE, DEFAULT_TYPE } from "../src/app/appearance";
 import { SETTINGS_KEY, loadSettings, parseSettings, settingsStore } from "../src/app/settings";
 import { memoryStorage, stubSheet } from "./helpers";
+import { LINE_PITCH, MEASURE, SIZE } from "../src/app/settings-table";
 
 describe("parseSettings", () => {
   it("gives the documented defaults for missing or non-object input", () => {
     for (const raw of [null, undefined, 5, "x", []]) {
       expect(parseSettings(raw).appearance).toEqual(DEFAULT_APPEARANCE);
     }
-    expect(DEFAULT_APPEARANCE).toMatchObject({ size: 18, lineGap: 0.9, maxInlineEm: 40, maxColumnEm: 30, align: "justify", kinsoku: true, punctuation: "contextual" });
+    expect(DEFAULT_APPEARANCE).toMatchObject({ preferLineLength: false, size: 18, linePitch: 1.9, maxInlineEm: 40, maxColumnEm: 30, align: "justify", kinsoku: true, punctuation: "contextual" });
     expect(DEFAULT_APPEARANCE.type).toEqual({ japanese: "Hiragino Mincho ProN", fallback: "serif", latin: { kind: "followJapanese" } });
   });
 
   it("falls back field by field and keeps the valid fields", () => {
-    const a = parseSettings({ appearance: { direction: "tbRl", size: "big", lineGap: 99, align: "sideways", kinsoku: "yes", punctuation: "half" } }).appearance;
+    const a = parseSettings({ appearance: { direction: "tbRl", size: "big", linePitch: 99, align: "sideways", kinsoku: "yes", punctuation: "half" } }).appearance;
     expect(a.direction).toBe("tbRl");
     expect(a.size).toBe(18);
-    expect(a.lineGap).toBe(3);
+    expect(a.linePitch).toBe(LINE_PITCH.range.max);
     expect(a.align).toBe("justify");
     expect(a.kinsoku).toBe(true);
     expect(a.punctuation).toBe("half");
   });
 
-  it("clamps size into 10..72", () => {
-    expect(parseSettings({ appearance: { size: 1 } }).appearance.size).toBe(10);
-    expect(parseSettings({ appearance: { size: 500 } }).appearance.size).toBe(72);
+  it("clamps size into the settings table's range", () => {
+    expect(parseSettings({ appearance: { size: 1 } }).appearance.size).toBe(SIZE.range.min);
+    expect(parseSettings({ appearance: { size: 500 } }).appearance.size).toBe(SIZE.range.max);
   });
 
-  it("accepts null or an integer 10..100 for the line caps and defaults anything else", () => {
+  it("accepts null or a number in the table's line-length range for the caps and defaults anything else", () => {
     const parse = (v: unknown) => parseSettings({ appearance: { maxInlineEm: v, maxColumnEm: v } }).appearance;
     expect(parse(null)).toMatchObject({ maxInlineEm: null, maxColumnEm: null });
     expect(parse(25)).toMatchObject({ maxInlineEm: 25, maxColumnEm: 25 });
-    for (const bad of [9, 101, 25.5, "30", undefined, Number.NaN]) {
+    expect(parse(25.5)).toMatchObject({ maxInlineEm: 25.5 });
+    for (const bad of [MEASURE.range.min - 1, MEASURE.range.max + 1, "30", undefined, Number.NaN]) {
       expect(parse(bad)).toMatchObject({ maxInlineEm: 40, maxColumnEm: 30 });
     }
   });
@@ -71,7 +73,7 @@ describe("settingsStore", () => {
     const storage = memoryStorage();
     const store = settingsStore(loadSettings(storage), sheet, storage);
     store.update((s) => ({ ...s, appearance: { ...s.appearance, size: 9000 } }));
-    expect(store.get().appearance.size).toBe(72);
+    expect(store.get().appearance.size).toBe(SIZE.range.max);
   });
 
   it("previews without persisting and reverts to the stored value", () => {
@@ -83,6 +85,15 @@ describe("settingsStore", () => {
     expect(storage.data.size).toBe(0);
     store.revert();
     expect(sheet.appearance().size).toBe(18);
+  });
+
+  it("settle persists without touching the sheet", () => {
+    const sheet = stubSheet();
+    const storage = memoryStorage();
+    const store = settingsStore(loadSettings(storage), sheet, storage);
+    store.settle({ ...DEFAULT_APPEARANCE, size: 24 });
+    expect(sheet.appearanceCalls).toHaveLength(0);
+    expect(loadSettings(storage).appearance.size).toBe(24);
   });
 
   it("does not call the sheet again for an equal appearance", () => {

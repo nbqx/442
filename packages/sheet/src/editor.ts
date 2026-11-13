@@ -14,7 +14,7 @@ import { hitTest, move } from "./geometry";
 import type { MountOptions, SheetChange, SheetHandle, SuspendToken } from "./handle";
 import { EMPTY_HISTORY, nextRedo, nextUndo, reduceHistory, type History, type HistoryEntry } from "./history";
 import { actionForKey, type KeyAction, type Platform } from "./keys";
-import { LayoutStore, type DocLayout } from "./layout-store";
+import { LayoutStore, isFresh, paragraphsIn, posOfOffset, type DocLayout } from "./layout-store";
 import { createPainter, type CaretLook } from "./paint";
 import { attachPointer } from "./pointer";
 import { resolveLayout } from "./resolve-layout";
@@ -57,10 +57,17 @@ interface EditorState {
   readonly suspended: Suspension | null;
   /** What listeners have not been told yet, and the animation frame that will tell them. */
   readonly pending: { readonly change: SheetChange; readonly frame: number } | null;
+  /** The timer that will lay out doc's stand-in paragraphs, while it has any. */
+  readonly refining: number | null;
 }
 
 const NO_MEMORY: MotionMemory = { goalInline: null, affinity: null };
 const WHEEL_LINE_PX = 16;
+/** Stand-ins wait until the key has held this long, so a value being dragged is not slowed by layout it will discard. */
+const REFINE_DELAY_MS = 120;
+const REFINE_SLICE_MS = 8;
+/** Enough rounds for a viewport that grew by several times its paragraphs. */
+const MAX_PLACE_ROUNDS = 4;
 
 function platformOf(view: Window): Platform {
   return /Mac|iPhone|iPad/.test(view.navigator.platform) ? "mac" : "other";
@@ -105,6 +112,7 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
     highlights: { ranges: [], current: null },
     suspended: null,
     pending: null,
+    refining: null,
   };
 
   function editorSelection(): EditorSelection {
@@ -164,15 +172,84 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
     for (const listener of [...listeners]) listener(pending.change);
   }
 
+  /** How far the first paragraph in the window moved along the block axis on the surface, from one layout of the same text to the next. */
+  function anchorShift(before: DocLayout, after: DocLayout, anchor: number): number {
+    const at = (doc: DocLayout): number => doc.resolved.margin + (doc.paragraphs[anchor]?.blockStart ?? 0);
+    return at(after) - at(before);
+  }
+
+  /**
+   * A new key for the same text. Only the paragraphs in the window and the caret's are laid out
+   * now. The window stays on the paragraph it showed, and the rest follow in refine().
+   */
+  function placeAroundView(text: string, resolved: ReturnType<typeof resolveLayout>): { doc: DocLayout; shift: number } {
+    const before = state.doc;
+    if (before.resolved.key.direction !== resolved.key.direction) return { doc: store.place(text, resolved), shift: 0 };
+    const oldFrame = frame();
+    const anchor = paragraphsIn(before, painter.blocksInView(oldFrame, 0)).first;
+    const shown = painter.blocksInView(oldFrame, 0);
+    const needed = new Set<number>([posOfOffset(before, editorSelection().head).para]);
+    const addAll = (range: { first: number; last: number }): void => {
+      for (let i = range.first; i <= range.last; i++) needed.add(i);
+    };
+    addAll(paragraphsIn(before, shown));
+    let doc = store.place(text, resolved, (i) => needed.has(i));
+    for (let round = 0; round < MAX_PLACE_ROUNDS; round++) {
+      const moved = (doc.paragraphs[anchor]?.blockStart ?? 0) - (before.paragraphs[anchor]?.blockStart ?? 0);
+      const range = paragraphsIn(doc, { from: shown.from + moved, to: shown.to + moved });
+      if (doc.paragraphs.slice(range.first, range.last + 1).every((p) => isFresh(doc, p))) break;
+      addAll(range);
+      doc = store.place(text, resolved, (i) => needed.has(i));
+    }
+    return { doc, shift: anchorShift(before, doc, anchor) };
+  }
+
+  function scheduleRefine(delay: number): void {
+    if (state.refining !== null) view.clearTimeout(state.refining);
+    state = { ...state, refining: state.doc.stale === 0 ? null : view.setTimeout(refine, delay) };
+  }
+
+  function refine(): void {
+    state = { ...state, refining: null };
+    if (signal.aborted || state.doc.stale === 0) return;
+    const deadline = view.performance.now() + REFINE_SLICE_MS;
+    const before = state.doc;
+    const anchor = paragraphsIn(before, painter.blocksInView(frame(), 0)).first;
+    const doc = store.refine(state.snapshot.text, before, () => view.performance.now() > deadline);
+    state = { ...state, doc };
+    keepView(anchorShift(before, doc, anchor));
+    scheduleRefine(0);
+  }
+
+  function keepView(shift: number): void {
+    if (shift !== 0) {
+      painter.fit(frame());
+      painter.scrollBlocksBy(shift);
+    }
+    draw();
+  }
+
+  /** Geometry that can reach any paragraph, such as a motion, needs every paragraph laid out for the key. */
+  function completeLayout(): void {
+    if (state.doc.stale === 0) return;
+    state = { ...state, doc: store.place(state.snapshot.text, state.doc.resolved) };
+    scheduleRefine(0);
+  }
+
   /** Makes the layout and the screen match a sink reading. It records nothing. */
   function commit(now: Snapshot): void {
     const resolved = resolveLayout(state.appearance.applied, state.viewport, state.fontEpoch);
     const textChanged = now.text !== state.snapshot.text;
     const selectionChanged = !sameSelection(now.selection, state.snapshot.selection);
     const layoutChanged = resolved.hash !== state.doc.resolved.hash;
-    const doc = textChanged || layoutChanged ? store.place(now.text, resolved) : state.doc;
-    state = { ...state, snapshot: now, doc };
-    draw();
+    const placed = textChanged
+      ? { doc: store.place(now.text, resolved), shift: 0 }
+      : layoutChanged
+        ? placeAroundView(now.text, resolved)
+        : { doc: state.doc, shift: 0 };
+    state = { ...state, snapshot: now, doc: placed.doc };
+    if (textChanged || layoutChanged) scheduleRefine(REFINE_DELAY_MS);
+    keepView(placed.shift);
     if ((textChanged || selectionChanged || layoutChanged) && painter.reveal()) draw();
     announce({ text: textChanged, selection: selectionChanged, appearance: false });
   }
@@ -250,6 +327,7 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
   function perform(action: Exclude<KeyAction, { kind: "native" }>): void {
     switch (action.kind) {
       case "move": {
+        completeLayout();
         const selection = editorSelection();
         const moved = move(state.doc, selection, state.memory, action.motion);
         setSelection(action.extend ? selection.anchor : moved.head, moved.head, moved.affinity, moved.goalInline);
@@ -495,6 +573,9 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
         canUndo: idle && nextUndo(state.history) !== null,
         canRedo: idle && nextRedo(state.history) !== null,
         composing: !idle,
+        effectiveSize: state.doc.resolved.em,
+        charsPerLine: state.doc.resolved.chars,
+        reduced: state.doc.resolved.reduced,
       };
     },
 
@@ -513,6 +594,7 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
     destroy() {
       if (signal.aborted) return;
       if (state.pending !== null) view.cancelAnimationFrame(state.pending.frame);
+      if (state.refining !== null) view.clearTimeout(state.refining);
       abandonComposition();
       lifetime.abort();
       resizeObserver.disconnect();

@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import * as sheet from "../src/index";
 
 test("the entry file exports only the public values", () => {
-  expect(Object.keys(sheet).sort()).toEqual(["DEFAULT_APPEARANCE", "GAP_STEPS", "SIZE_STEPS", "isSheetKey", "mount", "range"]);
+  expect(Object.keys(sheet).sort()).toEqual(["ALIGNS", "DEFAULT_APPEARANCE", "DEFAULT_INK", "DIRECTIONS", "INK_PROPERTY", "MIN_EFFECTIVE_SIZE", "PUNCTUATIONS", "SIZE_STEPS", "isSheetKey", "mount", "range"]);
 });
 
 test("range orders its ends, so a TextRange never runs backwards", () => {
@@ -15,7 +15,7 @@ test("the default appearance is horizontal writing capped at 40 em per line and 
   expect(sheet.DEFAULT_APPEARANCE).toMatchObject({
     direction: "lrTb",
     size: 18,
-    lineGap: 0.9,
+    linePitch: 1.9,
     maxInlineEm: 40,
     maxColumnEm: 30,
   });

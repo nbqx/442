@@ -52,9 +52,9 @@ describe.each(PUNCTUATION_AND_KINSOKU)("geometry with %s", (_name, overrides) =>
     const doc = place(THREE_LINES, direction);
 
     test("the caret is a thin bar across the line box at the character's leading edge", () => {
-      expect(caretRect(doc, offset(0), "downstream")).toEqual({ inline: 0, block: 0, inlineSize: 1, blockSize: 10 });
-      expect(caretRect(doc, offset(3), "downstream")).toEqual({ inline: 30, block: 0, inlineSize: 1, blockSize: 10 });
-      expect(caretRect(doc, offset(15), "downstream")).toEqual({ inline: 30, block: 15, inlineSize: 1, blockSize: 10 });
+      expect(caretRect(doc, offset(0), "downstream")).toEqual({ inline: 0, block: 0, inlineSize: 2, blockSize: 10 });
+      expect(caretRect(doc, offset(3), "downstream")).toEqual({ inline: 30, block: 0, inlineSize: 2, blockSize: 10 });
+      expect(caretRect(doc, offset(15), "downstream")).toEqual({ inline: 30, block: 15, inlineSize: 2, blockSize: 10 });
     });
 
     test("at a soft wrap the affinity picks the end of one line or the start of the next", () => {
@@ -90,16 +90,16 @@ describe.each(PUNCTUATION_AND_KINSOKU)("geometry with %s", (_name, overrides) =>
     test("lrTb: a vertical bar", () => {
       const doc = place(THREE_LINES, "lrTb");
       const surface = { direction: "lrTb", blockSize: 300 } as const;
-      expect(toPhysical(surface, caretRect(doc, offset(12), "downstream"))).toEqual({ x: 0, y: 15, width: 1, height: 10 });
-      expect(toPhysical(surface, caretRect(doc, offset(12), "upstream"))).toEqual({ x: 120, y: 0, width: 1, height: 10 });
+      expect(toPhysical(surface, caretRect(doc, offset(12), "downstream"))).toEqual({ x: 0, y: 15, width: 2, height: 10 });
+      expect(toPhysical(surface, caretRect(doc, offset(12), "upstream"))).toEqual({ x: 120, y: 0, width: 2, height: 10 });
     });
 
     test("tbRl: a horizontal bar, in columns that run from the right edge to the left", () => {
       const doc = place(THREE_LINES, "tbRl");
       const surface = { direction: "tbRl", blockSize: 300 } as const;
-      expect(toPhysical(surface, caretRect(doc, offset(0), "downstream"))).toEqual({ x: 290, y: 0, width: 10, height: 1 });
-      expect(toPhysical(surface, caretRect(doc, offset(12), "downstream"))).toEqual({ x: 275, y: 0, width: 10, height: 1 });
-      expect(toPhysical(surface, caretRect(doc, offset(12), "upstream"))).toEqual({ x: 290, y: 120, width: 10, height: 1 });
+      expect(toPhysical(surface, caretRect(doc, offset(0), "downstream"))).toEqual({ x: 290, y: 0, width: 10, height: 2 });
+      expect(toPhysical(surface, caretRect(doc, offset(12), "downstream"))).toEqual({ x: 275, y: 0, width: 10, height: 2 });
+      expect(toPhysical(surface, caretRect(doc, offset(12), "upstream"))).toEqual({ x: 290, y: 120, width: 10, height: 2 });
     });
 
     test.each(DIRECTIONS)("a point converts to logical coordinates and back, %s", (direction) => {

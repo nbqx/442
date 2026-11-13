@@ -1,0 +1,149 @@
+import { ALIGNS, DIRECTIONS, PUNCTUATIONS, measureOf, withMeasure, type Align, type Appearance, type Direction, type Punctuation } from "./appearance";
+
+export type ContinuousId = "size" | "linePitch" | "measure";
+
+/** A number dragged continuously and settled on a grid. */
+export interface ContinuousSetting {
+  readonly kind: "continuous";
+  readonly id: ContinuousId;
+  readonly label: string;
+  readonly unit: string;
+  readonly range: { readonly min: number; readonly max: number };
+  /** The grid a value settles on, and one keyboard step. */
+  readonly step: number;
+  /** Change per pointer pixel. Shift multiplies it by FINE. */
+  readonly perPixel: number;
+  /** Decimals shown, and whether a whole value drops them (18px, but 18.4px while moving). */
+  readonly digits: number;
+  readonly trimWhole: boolean;
+  read(a: Appearance): number;
+  write(a: Appearance, value: number): Appearance;
+}
+
+export interface PickOption {
+  readonly label: string;
+  apply(a: Appearance): Appearance;
+  isCurrent(a: Appearance): boolean;
+}
+
+/** A choice among options. The typeface's options come from the font catalog when it is opened. */
+export interface PickSetting {
+  readonly kind: "pick";
+  readonly id: "align" | "direction" | "type" | "kinsoku" | "punctuation";
+  readonly label: string;
+  readonly options: readonly PickOption[] | "fonts";
+}
+
+/** On or off, drawn as a box beside its label. */
+export interface CheckSetting {
+  readonly kind: "check";
+  readonly id: "preferLineLength";
+  readonly label: string;
+  read(a: Appearance): boolean;
+  write(a: Appearance, on: boolean): Appearance;
+}
+
+export type Setting = ContinuousSetting | PickSetting | CheckSetting;
+
+export const FINE = 0.25;
+
+const MEASURE_RANGE = { min: 10, max: 100 } as const;
+
+export const SIZE: ContinuousSetting = {
+  kind: "continuous",
+  id: "size",
+  label: "文字サイズ",
+  unit: "px",
+  range: { min: 10, max: 48 },
+  step: 1,
+  perPixel: 0.075,
+  digits: 1,
+  trimWhole: true,
+  read: (a) => a.size,
+  write: (a, size) => ({ ...a, size }),
+};
+
+/** The distance from one line to the next, in characters of the type size. */
+export const LINE_PITCH: ContinuousSetting = {
+  kind: "continuous",
+  id: "linePitch",
+  label: "行送り",
+  unit: "字",
+  range: { min: 1.2, max: 3 },
+  step: 0.05,
+  perPixel: 0.0075,
+  digits: 2,
+  trimWhole: false,
+  read: (a) => a.linePitch,
+  write: (a, linePitch) => ({ ...a, linePitch }),
+};
+
+/** The longest line is no cap at all: the line fills the window. */
+export const MEASURE: ContinuousSetting = {
+  kind: "continuous",
+  id: "measure",
+  label: "行の文字数",
+  unit: "字",
+  range: MEASURE_RANGE,
+  step: 1,
+  perPixel: 0.15,
+  digits: 0,
+  trimWhole: true,
+  read: (a) => measureOf(a) ?? MEASURE_RANGE.max,
+  write: (a, value) => withMeasure(a, value >= MEASURE_RANGE.max ? null : value),
+};
+
+function options<T>(values: readonly T[], labels: Readonly<Record<string, string>>, field: (a: Appearance) => T, set: (a: Appearance, v: T) => Appearance): PickOption[] {
+  return values.map((value) => ({
+    label: labels[String(value)] ?? String(value),
+    apply: (a) => set(a, value),
+    isCurrent: (a) => field(a) === value,
+  }));
+}
+
+const ALIGN_LABELS: Readonly<Record<Align, string>> = { justify: "両端揃え", start: "行頭揃え", center: "中央揃え", end: "行末揃え" };
+const DIRECTION_LABELS: Readonly<Record<Direction, string>> = { lrTb: "横書き", tbRl: "縦書き" };
+const PUNCTUATION_LABELS: Readonly<Record<Punctuation, string>> = { contextual: "連続するときのみ", full: "なし", half: "すべて" };
+export const KINSOKU_VALUES: readonly boolean[] = [true, false];
+
+/** The settings in the order the panel shows them. Nothing else lists them. */
+export const SETTINGS: readonly Setting[] = [
+  SIZE,
+  LINE_PITCH,
+  MEASURE,
+  {
+    kind: "check",
+    id: "preferLineLength",
+    label: "行の文字数を優先",
+    read: (a) => a.preferLineLength,
+    write: (a, preferLineLength) => ({ ...a, preferLineLength }),
+  },
+  { kind: "pick", id: "align", label: "揃え", options: options(ALIGNS, ALIGN_LABELS, (a) => a.align, (a, align) => ({ ...a, align })) },
+  { kind: "pick", id: "direction", label: "組方向", options: options(DIRECTIONS, DIRECTION_LABELS, (a) => a.direction, (a, direction) => ({ ...a, direction })) },
+  { kind: "pick", id: "type", label: "書体", options: "fonts" },
+  { kind: "pick", id: "kinsoku", label: "禁則", options: options(KINSOKU_VALUES, { true: "する", false: "しない" }, (a) => a.kinsoku, (a, kinsoku) => ({ ...a, kinsoku })) },
+  { kind: "pick", id: "punctuation", label: "約物の詰め", options: options(PUNCTUATIONS, PUNCTUATION_LABELS, (a) => a.punctuation, (a, punctuation) => ({ ...a, punctuation })) },
+];
+
+export function clampTo(setting: ContinuousSetting, value: number): number {
+  return Math.min(setting.range.max, Math.max(setting.range.min, value));
+}
+
+/** The round value a drag lands on when it is released. */
+export function settled(setting: ContinuousSetting, value: number): number {
+  const steps = Math.round((clampTo(setting, value) - setting.range.min) / setting.step);
+  return Number((setting.range.min + steps * setting.step).toFixed(6));
+}
+
+export function formatValue(setting: ContinuousSetting, value: number): { readonly value: string; readonly unit: string } {
+  if (setting.id === "measure" && value >= setting.range.max - 0.5) return { value: "窓幅", unit: "" };
+  const fixed = value.toFixed(setting.digits);
+  const whole = Number(fixed);
+  return { value: setting.trimWhole && Number.isInteger(whole) ? String(whole) : fixed, unit: setting.unit };
+}
+
+/** Where a value sits on its bar, from 0 to 1. */
+export function fraction(setting: ContinuousSetting, value: number): number {
+  const { min, max } = setting.range;
+  return (clampTo(setting, value) - min) / (max - min);
+}

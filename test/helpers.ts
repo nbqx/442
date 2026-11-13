@@ -38,7 +38,7 @@ export function stubSheet(initialText = ""): StubSheet {
     undo: () => false,
     redo: () => false,
     suspend: () => ({ start: range(0, 0).start, end: range(0, 0).end, resume: () => undefined }),
-    info: () => ({ canUndo: false, canRedo: false, composing: false }),
+    info: () => ({ canUndo: false, canRedo: false, composing: false, effectiveSize: appearance.size, charsPerLine: 40, reduced: { size: false, chars: false } }),
     onChange: () => () => undefined,
     focus: () => undefined,
     destroy: () => undefined,
@@ -69,5 +69,5 @@ export function stubApp(host: Partial<Host> = {}): { app: AppContext; sheet: Stu
     fonts: { list: async () => ({ families: [], source: "system" }), has: () => false },
     ...host,
   };
-  return { app: { sheet, host: fullHost, settings, doc, ui: { openMenu: () => undefined } }, sheet, storage };
+  return { app: { sheet, host: fullHost, settings, doc, ui: { openSettings: () => undefined } }, sheet, storage };
 }

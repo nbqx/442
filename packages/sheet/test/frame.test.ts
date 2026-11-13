@@ -59,7 +59,7 @@ describe("tbRl", () => {
 
   test("a column shorter than the window is centred down it, and the first column is at the right", () => {
     expect(doc.resolved.key.lineLength).toBe(200);
-    expect(rectOnSurface(frame, caretRect(doc, offset(0), "downstream"))).toEqual({ x: 570, y: 100, width: 10, height: 1 });
+    expect(rectOnSurface(frame, caretRect(doc, offset(0), "downstream"))).toEqual({ x: 570, y: 100, width: 10, height: 2 });
     expect(rectOnSurface(frame, caretRect(doc, offset(20), "upstream"))).toMatchObject({ x: 570, y: 300 });
     expect(rectOnSurface(frame, caretRect(doc, offset(20), "downstream"))).toMatchObject({ x: 555, y: 100 });
   });
@@ -98,11 +98,11 @@ describe("the caret in the viewport", () => {
 
   test("in lrTb it is a one-em bar at the start of the second line after a soft wrap", () => {
     const { doc, frame } = placed("lrTb", TWO_LINES);
-    expect(caretInViewport(doc, frame, { head: offset(20), affinity: "downstream" }, { x: 0, y: 0 })).toEqual({ x: 200, y: 35, width: 1, height: 10 });
+    expect(caretInViewport(doc, frame, { head: offset(20), affinity: "downstream" }, { x: 0, y: 0 })).toEqual({ x: 200, y: 35, width: 2, height: 10 });
   });
 
   test("in tbRl it is a one-em bar across the top of the second column", () => {
     const { doc, frame } = placed("tbRl", TWO_LINES);
-    expect(caretInViewport(doc, frame, { head: offset(20), affinity: "downstream" }, { x: 10, y: 20 })).toEqual({ x: 565, y: 120, width: 10, height: 1 });
+    expect(caretInViewport(doc, frame, { head: offset(20), affinity: "downstream" }, { x: 10, y: 20 })).toEqual({ x: 565, y: 120, width: 10, height: 2 });
   });
 });

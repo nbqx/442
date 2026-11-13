@@ -5,6 +5,8 @@ import { offset, type Offset } from "./text";
 /** One laid-out paragraph: the text between two "\n", without them. Immutable once built. */
 export interface ParaLayout {
   readonly text: string;
+  /** The ResolvedLayout.hash this paragraph was laid out for. */
+  readonly hash: string;
   readonly ctx: StoneContext;
   /**
    * runStarts[i] is the UTF-16 offset of run i within the paragraph, and runStarts[runs.length] is
@@ -33,7 +35,14 @@ export interface PlacedParagraph {
 
 export interface DocLayout {
   readonly resolved: ResolvedLayout;
+  /**
+   * A paragraph whose layout.hash differs from resolved.hash holds its layout for an earlier key as a
+   * stand-in: only its line count is used, to stack the paragraphs after it. Geometry and painting
+   * read only fresh paragraphs.
+   */
   readonly paragraphs: readonly PlacedParagraph[];
+  /** How many paragraphs are stand-ins. */
+  readonly stale: number;
   /** text.length of the document. */
   readonly length: number;
   readonly blockTotal: number;
@@ -83,6 +92,7 @@ export function layoutParagraph(text: string, resolved: ResolvedLayout, real: Fo
 
   return {
     text,
+    hash: resolved.hash,
     ctx,
     runStarts,
     lineStarts,
@@ -104,33 +114,64 @@ export function lastIndexAtMost(length: number, valueAt: (i: number) => number, 
   return lo;
 }
 
+/** Which paragraphs place() must lay out for the key: all of them, or those the predicate names. */
+export type Needed = "all" | ((index: number) => boolean);
+
 export class LayoutStore {
-  /** Paragraph text to layout, for the layout with hash cacheHash only. Dropping it changes speed, never output. */
+  /** The latest layout of each paragraph text, for whichever key it was made. Dropping it changes speed, never output. */
   private cache = new Map<string, ParaLayout>();
-  private cacheHash = "";
 
   constructor(private readonly measurer: FontMeasurer) {}
 
-  place(text: string, resolved: ResolvedLayout): DocLayout {
-    const reusable = resolved.hash === this.cacheHash ? this.cache : new Map<string, ParaLayout>();
+  /**
+   * A paragraph that is not needed and has a layout for another key keeps it as a stand-in, so a
+   * change of key costs only the needed paragraphs. refine() replaces the stand-ins later.
+   */
+  place(text: string, resolved: ResolvedLayout, needed: Needed = "all"): DocLayout {
     // Only the paragraphs of this text are kept. Every keystroke makes a new paragraph text, so a cache that kept them all would grow by one whole layout per key.
     const kept = new Map<string, ParaLayout>();
     const paragraphs: PlacedParagraph[] = [];
     let start = 0;
     let line = 0;
-    for (const paragraph of text.split("\n")) {
-      const layout =
-        kept.get(paragraph) ?? reusable.get(paragraph) ?? layoutParagraph(paragraph, resolved, this.measurer);
-      kept.set(paragraph, layout);
+    let stale = 0;
+    text.split("\n").forEach((paragraph, index) => {
+      const cached = kept.get(paragraph) ?? this.cache.get(paragraph);
+      const usable =
+        cached !== undefined && (cached.hash === resolved.hash || (needed !== "all" && !needed(index)));
+      const layout = usable ? cached : layoutParagraph(paragraph, resolved, this.measurer);
+      if (layout.hash !== resolved.hash) stale += 1;
+      if (kept.get(paragraph)?.hash !== resolved.hash) kept.set(paragraph, layout);
       // Counted in lines, not summed in px, so line boxes stay on the lattice in a long document.
       paragraphs.push({ start: offset(start), blockStart: line * resolved.linePitch, layout });
       start += paragraph.length + 1;
       line += layout.lineCount;
-    }
+    });
     this.cache = kept;
-    this.cacheHash = resolved.hash;
-    return { resolved, paragraphs, length: text.length, blockTotal: line * resolved.linePitch };
+    return { resolved, paragraphs, stale, length: text.length, blockTotal: line * resolved.linePitch };
   }
+
+  /** Lays out stand-ins in document order until `stop()` says so, then places the text again. */
+  refine(text: string, doc: DocLayout, stop: () => boolean): DocLayout {
+    for (const { layout } of doc.paragraphs) {
+      if (layout.hash === doc.resolved.hash) continue;
+      if (stop()) break;
+      const fresh = layoutParagraph(layout.text, doc.resolved, this.measurer);
+      this.cache.set(fresh.text, fresh);
+    }
+    return this.place(text, doc.resolved, () => false);
+  }
+}
+
+export function isFresh(doc: DocLayout, paragraph: PlacedParagraph): boolean {
+  return paragraph.layout.hash === doc.resolved.hash;
+}
+
+/** The paragraphs that reach into a block range, as an inclusive index range. */
+export function paragraphsIn(doc: DocLayout, blocks: { readonly from: number; readonly to: number }): { readonly first: number; readonly last: number } {
+  const placed = doc.paragraphs;
+  const first = lastIndexAtMost(placed.length, (i) => placed[i].blockStart, blocks.from);
+  const last = lastIndexAtMost(placed.length, (i) => placed[i].blockStart, blocks.to);
+  return { first, last };
 }
 
 /** An offset inside a grapheme floors to the grapheme's start. An offset past the end clamps to the end. */

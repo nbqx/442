@@ -29,6 +29,12 @@ export interface SheetInfo {
   readonly canUndo: boolean;
   readonly canRedo: boolean;
   readonly composing: boolean;
+  /** The size the glyphs are set at, in px. Smaller than appearance().size when preferLineLength shrank it. */
+  readonly effectiveSize: number;
+  /** Characters on a full line as laid out. */
+  readonly charsPerLine: number;
+  /** Which chosen value the window forced down. */
+  readonly reduced: { readonly size: boolean; readonly chars: boolean };
 }
 
 export interface ViewportRect {

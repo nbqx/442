@@ -1,12 +1,13 @@
-import { mount, type SheetHandle } from "@memo/sheet";
+import { DEFAULT_INK, INK_PROPERTY, mount, type SheetHandle } from "@memo/sheet";
 import "./style.css";
-import { COMMANDS } from "./app/commands";
+import { COMMANDS, SETTINGS_COMMAND, contextMenu } from "./app/commands";
 import type { AppContext } from "./app/command-types";
+import { fadingDirection } from "./app/direction-fade";
 import { createDocumentSession } from "./app/document";
-import { createMenu } from "./app/menu";
-import type { Point } from "./app/menu-state";
 import { loadSettings, settingsStore, type SettingsStorage } from "./app/settings";
 import { deriveShortcuts, installShortcuts } from "./app/shortcuts";
+import type { Point } from "./app/surface/dom";
+import { createSurface, type SurfaceControl } from "./app/surface/surface";
 import { createDraftKeeper, restoreDraft } from "./draft/draft";
 import { createHost } from "./host";
 
@@ -33,13 +34,15 @@ const reportError = (e: unknown): void => console.error(e);
 const container = document.getElementById("sheet");
 if (container === null) throw new Error("#sheet is missing");
 
+document.documentElement.style.setProperty(INK_PROPERTY, DEFAULT_INK);
+
 const storage = safeStorage();
 const initial = loadSettings(storage);
 const sheet = mount(container, { text: "", appearance: initial.appearance });
 if (new URLSearchParams(location.search).has("verify")) window.__memoSheet = sheet;
 
 const host = createHost();
-const settings = settingsStore(initial, sheet, storage);
+const settings = settingsStore(initial, fadingDirection(sheet, container), storage);
 const drafts = createDraftKeeper();
 const isMac = /Mac/.test(navigator.platform);
 
@@ -56,34 +59,24 @@ const nearCaret = (): Point => {
 };
 
 const shortcuts = deriveShortcuts(COMMANDS, isMac);
-const menuRef: { current: ReturnType<typeof createMenu> | null } = { current: null };
-const app: AppContext = {
-  sheet,
-  host,
-  settings,
-  doc,
-  ui: { openMenu: (node) => menuRef.current?.open(node ?? COMMANDS, nearCaret()) },
-};
-const menu = createMenu({ parent: document.body, app, root: COMMANDS, isMac, shortcuts, onError: reportError });
-menuRef.current = menu;
-
-installShortcuts(
-  window,
-  shortcuts,
-  {
-    isMac,
-    composing: () => sheet.info().composing,
-    menuOpenAt: (node) => menu.isOpenAt(node),
-    closeMenu: () => menu.close(),
-    openMenu: (node) => menu.open(node, nearCaret()),
-  },
+const surfaceRef: { current: SurfaceControl | null } = { current: null };
+const app: AppContext = { sheet, host, settings, doc, ui: { openSettings: () => surfaceRef.current?.openSettings() } };
+const surface = createSurface({
+  parent: document.body,
   app,
-  reportError,
-);
+  root: COMMANDS,
+  contextMenu,
+  settingsCommand: SETTINGS_COMMAND,
+  isMac,
+  shortcuts,
+  nearCaret,
+  onError: reportError,
+});
+surfaceRef.current = surface;
 
-const openAt = (at: Point): void => {
-  if (!sheet.info().composing) menu.open(COMMANDS, at);
-};
+installShortcuts(window, shortcuts, { isMac, composing: () => sheet.info().composing, invoke: (node) => surface.invoke(node) });
+
+const openAt = (at: Point): void => surface.openMenu(at);
 container.addEventListener(
   "contextmenu",
   (e) => {

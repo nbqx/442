@@ -1,10 +1,9 @@
 import { FixedMeasurer, type Direction } from "@non-standardworld/stone-engine.js";
-import { DEFAULT_APPEARANCE, type Align, type Appearance } from "../src/appearance";
+import { DEFAULT_APPEARANCE, type Appearance } from "../src/appearance";
+export { ALIGNS, DIRECTIONS } from "../src/appearance";
 import { LayoutStore, type DocLayout } from "../src/layout-store";
 import { resolveLayout, type ResolvedLayout } from "../src/resolve-layout";
 
-export const DIRECTIONS: readonly Direction[] = ["lrTb", "tbRl"];
-export const ALIGNS: readonly Align[] = ["justify", "start", "center", "end"];
 
 /** Every setting that changes how a line is composed, one at a time away from the defaults. */
 export const COMPOSITIONS: readonly (readonly [string, Partial<Appearance>])[] = [
@@ -19,9 +18,9 @@ export const COMPOSITIONS: readonly (readonly [string, Partial<Appearance>])[] =
 
 export const real = new FixedMeasurer();
 
-/** 10 px em with a 0.5 em gap, so a line pitch is 15 px. */
+/** 10 px em with a 1.5 em line pitch, so line boxes are 15 px apart. The size wins over the line cap, so the line is what the viewport leaves. */
 export function appearance(direction: Direction, overrides: Partial<Appearance> = {}): Appearance {
-  return { ...DEFAULT_APPEARANCE, direction, size: 10, lineGap: 0.5, ...overrides };
+  return { ...DEFAULT_APPEARANCE, direction, size: 10, linePitch: 1.5, preferLineLength: false, ...overrides };
 }
 
 /** The viewport leaves 12 em per line. */

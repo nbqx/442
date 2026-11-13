@@ -1,10 +1,11 @@
 import { describe, expect, test } from "vitest";
-import { DEFAULT_APPEARANCE, type Appearance } from "../src/appearance";
+import { DEFAULT_APPEARANCE, MIN_EFFECTIVE_SIZE, type Appearance } from "../src/appearance";
 import { resolveLayout } from "../src/resolve-layout";
 
 const WIDE = { width: 2000, height: 2000 };
 
-const plainLrTb: Appearance = { ...DEFAULT_APPEARANCE, direction: "lrTb" };
+/** The size wins, so a narrow window puts fewer characters on a line. */
+const plainLrTb: Appearance = { ...DEFAULT_APPEARANCE, direction: "lrTb", preferLineLength: false };
 const plainTbRl: Appearance = { ...plainLrTb, direction: "tbRl" };
 
 const hash = (a: Appearance, viewport = WIDE, fontEpoch = 0): string => resolveLayout(a, viewport, fontEpoch).hash;
@@ -23,7 +24,8 @@ describe("the layout hash", () => {
     ["kinsoku", plainLrTb, { ...plainLrTb, kinsoku: false }],
     ["punctuation", plainLrTb, { ...plainLrTb, punctuation: "full" }],
     ["no line cap", plainLrTb, { ...plainLrTb, maxInlineEm: null }],
-    ["line gap", plainLrTb, { ...plainLrTb, lineGap: 1 }],
+    ["line pitch", plainLrTb, { ...plainLrTb, linePitch: 2 }],
+    ["preferring the line length", plainLrTb, { ...plainLrTb, preferLineLength: true }],
   ])("changes with %s", (_field, before, after) => {
     expect(hash(after)).not.toBe(hash(before));
   });
@@ -42,6 +44,7 @@ describe("the layout hash", () => {
   });
 
   test("survives a resize that leaves every line where it was", () => {
+    expect(hash(plainLrTb, WIDE)).toBe(hash(plainLrTb, { width: 2000, height: 900 }));
     const base = hash(plainLrTb, { width: 400, height: 600 });
     expect(hash(plainLrTb, { width: 400, height: 900 })).toBe(base);
     expect(hash(plainLrTb, { width: 403, height: 600 })).toBe(base);
@@ -66,7 +69,7 @@ describe("the line", () => {
   });
 
   test("the line pitch is the em plus the gap", () => {
-    expect(resolveLayout({ ...plainLrTb, size: 20, lineGap: 0.5 }, WIDE, 0).linePitch).toBe(30);
+    expect(resolveLayout({ ...plainLrTb, size: 20, linePitch: 1.5 }, WIDE, 0).linePitch).toBe(30);
   });
 });
 
@@ -142,5 +145,56 @@ describe("line length", () => {
 
   test("the line is at least one em in a window smaller than the margins", () => {
     expect(resolveLayout({ ...plainLrTb, size: 10 }, { width: 5, height: 5 }, 0).key.lineLength).toBe(10);
+  });
+});
+
+describe("preferring the line length", () => {
+  const prefer = { ...plainLrTb, preferLineLength: true };
+  const preferTbRl = { ...plainTbRl, preferLineLength: true };
+  // 30 characters and two 2 em margins at 18 px.
+  const fitsThirty = 34 * 18;
+
+  test("a 40-character line in a window that fits 30 at 18 px shrinks the size so that 40 fit", () => {
+    const r = resolveLayout({ ...prefer, size: 18, maxInlineEm: 40 }, { width: fitsThirty, height: 900 }, 0);
+    expect(r.em).toBeCloseTo(fitsThirty / 44, 9);
+    expect(r.chars).toBe(40);
+    expect(r.key.lineLength).toBeCloseTo(40 * r.em, 9);
+    expect(r.margin).toBeCloseTo(2 * r.em, 9);
+    expect(r.reduced).toEqual({ size: true, chars: false });
+  });
+
+  test("in tbRl the column shrinks the size against the window height", () => {
+    const r = resolveLayout({ ...preferTbRl, size: 18, maxColumnEm: 40 }, { width: 2000, height: fitsThirty }, 0);
+    expect(r.em).toBeCloseTo(fitsThirty / 44, 9);
+    expect(r.chars).toBe(40);
+    expect(r.reduced).toEqual({ size: true, chars: false });
+  });
+
+  test("the size never goes below 9 px; below that the line gets fewer characters", () => {
+    const r = resolveLayout({ ...prefer, size: 18, maxInlineEm: 100 }, { width: 400, height: 900 }, 0);
+    expect(r.em).toBe(MIN_EFFECTIVE_SIZE);
+    expect(r.chars).toBe(Math.floor(400 / MIN_EFFECTIVE_SIZE - 4));
+    expect(r.reduced).toEqual({ size: true, chars: true });
+  });
+
+  test("a line that fits keeps the chosen size", () => {
+    const r = resolveLayout({ ...prefer, size: 18, maxInlineEm: 40 }, WIDE, 0);
+    expect(r).toMatchObject({ em: 18, chars: 40, reduced: { size: false, chars: false } });
+  });
+
+  test("no cap never shrinks", () => {
+    for (const a of [{ ...prefer, maxInlineEm: null }, { ...preferTbRl, maxColumnEm: null }]) {
+      const r = resolveLayout({ ...a, size: 18 }, { width: 300, height: 300 }, 0);
+      expect(r.em).toBe(18);
+      expect(r.reduced).toEqual({ size: false, chars: false });
+    }
+  });
+
+  test.each([
+    ["lrTb", { width: fitsThirty, height: 900 }],
+    ["tbRl", { width: 2000, height: fitsThirty }],
+  ] as const)("with the size preferred in %s, the size stays and the line gets 30 characters", (direction, viewport) => {
+    const r = resolveLayout({ ...plainLrTb, direction, size: 18, maxInlineEm: 40, maxColumnEm: 40 }, viewport, 0);
+    expect(r).toMatchObject({ em: 18, chars: 30, reduced: { size: false, chars: true } });
   });
 });
