@@ -558,9 +558,9 @@ try {
     await openPanel();
     const [panel, ...rows] = [await box(".panel"), ...(await evaluate(`[...document.querySelectorAll(".setting")].map((r) => { const b = r.getBoundingClientRect(); return { top: b.top, bottom: b.bottom }; })`))];
     check(Math.abs(panel.x - 450) <= 1 && Math.abs(panel.y - 200) <= 1, "the panel opens where the menu stood", panel);
-    check(rows.length === 11 && rows.every((r, i) => i === 0 || r.top >= rows[i - 1].bottom - 3.5), "the panel's eleven rows are stacked, each below the one before", rows);
+    check(rows.length === 12 && rows.every((r, i) => i === 0 || r.top >= rows[i - 1].bottom - 3.5), "the panel's twelve rows are stacked, each below the one before", rows);
     const names = await evaluate(`[...document.querySelectorAll(".setting")].map((r) => r.querySelector(".setting-name")?.textContent || r.textContent)`);
-    check(js(names) === js(["文字サイズ", "行送り", "行の文字数", "行の文字数を優先", "揃え", "組方向", "書体", "欧文書体", "欧文の大きさ", "禁則", "約物の詰め"]), "the panel lists the settings in the table's order", names);
+    check(js(names) === js(["文字サイズ", "行送り", "行の文字数", "行の文字数を優先", "揃え", "組方向", "書体", "欧文書体", "欧文の大きさ", "和欧間", "禁則", "約物の詰め"]), "the panel lists the settings in the table's order", names);
     const values = await evaluate(`[...document.querySelectorAll(".setting-value")].map((v) => v.textContent)`);
     check(js(values) === js(["18px", "1.90字", "40字"]), "continuous values show their number with the unit, 行送り at 1.90字", values);
     const lines = await evaluate(`(() => { const ys = [...new Set([...document.querySelectorAll(".mms-para")][0].querySelectorAll("tspan[data-run]").values().map((t) => Number(t.getAttribute("y"))))]; return ys.slice(0, 2); })()`);
@@ -778,6 +778,38 @@ try {
     await waitFor(`(() => { const f = document.querySelector('.setting[data-id="latinSizing"] .drop-face'); return f.textContent === "控えめ"; })()`, "the 欧文の大きさ box reads 控えめ after the reset");
     await closeAll("Esc closes the panel after the reset");
     await reload();
+  }
+
+  {
+    const WAOU = "漢A字、a字 a";
+    await sheet(`setText(${js(WAOU)})`);
+    await frames(3);
+    const lefts = () => evaluate(`[...document.querySelectorAll(".mms-para tspan[data-run]")].map((t) => t.getBoundingClientRect().left)`);
+    check((await appearance()).waou === "quarter", "the appearance carries 和欧間 四分 out of the box", await appearance());
+    const quarter = await lefts();
+    await openPanel();
+    check((await faceOf("waou")).name === "四分", "the 和欧間 box reads 四分 out of the box");
+    await pick("waou", "なし");
+    await frames(3);
+    const none = await lefts();
+    await pick("waou", "八分");
+    await frames(3);
+    const eighth = await lefts();
+    await closeAll("Esc closes the panel after choosing 八分");
+    const size = (await appearance()).size;
+    const added = (lefts) => lefts.map((x, i) => Number((x - none[i]).toFixed(2)));
+    const expected = (gap) => [0, 1, 2, 2, 2, 3, 3, 3].map((n) => Number((n * gap).toFixed(2)));
+    check(none.length === 8 && js(added(quarter)) === js(expected(size / 4)), `四分 moves each glyph by a quarter of ${size} px per kanji-Latin boundary before it, and none after 、 or around the typed space`, { none, quarter: added(quarter) });
+    check(js(added(eighth)) === js(expected(size / 8)), `八分 moves each glyph by an eighth of ${size} px per boundary`, added(eighth));
+    check(quarter[1] - quarter[0] - (none[1] - none[0]) === size / 4 && quarter[4] - quarter[3] === none[4] - none[3] && quarter[6] - quarter[5] === none[6] - none[5], "the distance from 漢 to A grows by a quarter em, and neither a after 、 nor the typed space before a moves apart", [quarter.slice(0, 2), none.slice(0, 2)]);
+    await reload();
+    check((await appearance()).waou === "eighth" && (await stored())?.waou === "eighth", "八分 survives a reload", [await appearance(), await stored()]);
+    await sheet(`setText(${js(WAOU)})`);
+    await frames(3);
+    check(js(added(await lefts())) === js(expected(size / 8)), "after the reload the sheet is laid out with 八分", added(await lefts()));
+    await openPanel();
+    await pick("waou", "四分");
+    await closeAll("Esc closes the panel after returning to 四分");
   }
 
   {

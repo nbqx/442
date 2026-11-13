@@ -7,6 +7,7 @@ import {
 import { MIN_EFFECTIVE_SIZE, type Align, type Appearance, type Punctuation } from "./appearance";
 import { FALLBACK, chain } from "./families";
 import { latinScale, type LatinPairing } from "./latin";
+import { WAOU_EM } from "./typeset";
 
 /** Blank band on each side of the line, in em of the effective size. */
 export const MARGIN_EM = 2;
@@ -17,6 +18,8 @@ export interface LayoutKey {
   /** Line length in px: the width in lrTb, the column height in tbRl. */
   readonly lineLength: number;
   readonly options: StoneOptions;
+  /** 和欧間 in em of the effective size. */
+  readonly waouEm: number;
   readonly fontEpoch: number;
 }
 
@@ -103,6 +106,7 @@ export function resolveLayout(
       lineHeightScale,
       kinsoku: a.kinsoku,
     },
+    waouEm: WAOU_EM[a.waou],
     fontEpoch,
   };
   const linePitch = em * lineHeightScale;

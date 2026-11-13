@@ -3,8 +3,16 @@ import { DEFAULT_APPEARANCE } from "../src/app/appearance";
 import { LINE_PITCH, MEASURE, SETTINGS, SIZE, formatValue, fraction, settled } from "../src/app/settings-table";
 
 describe("the settings table", () => {
-  it("lists the eleven settings in the panel's order", () => {
-    expect(SETTINGS.map((s) => s.label)).toEqual(["文字サイズ", "行送り", "行の文字数", "行の文字数を優先", "揃え", "組方向", "書体", "欧文書体", "欧文の大きさ", "禁則", "約物の詰め"]);
+  it("lists the twelve settings in the panel's order", () => {
+    expect(SETTINGS.map((s) => s.label)).toEqual(["文字サイズ", "行送り", "行の文字数", "行の文字数を優先", "揃え", "組方向", "書体", "欧文書体", "欧文の大きさ", "和欧間", "禁則", "約物の詰め"]);
+  });
+
+  it("offers 和欧間 as なし, 八分 and 四分, with 四分 the default", () => {
+    const waou = SETTINGS.find((s) => s.id === "waou");
+    if (waou?.kind !== "pick") throw new Error("pick expected");
+    expect(waou.options.map((o) => o.label)).toEqual(["なし", "八分", "四分"]);
+    expect(waou.options.find((o) => o.isCurrent(DEFAULT_APPEARANCE))?.label).toBe("四分");
+    expect(waou.options[1]?.apply(DEFAULT_APPEARANCE).waou).toBe("eighth");
   });
 
   it("offers 自動 above the catalog for the Latin typeface and writes a picked family as the user's choice", () => {

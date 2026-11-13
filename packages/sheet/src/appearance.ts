@@ -34,6 +34,10 @@ export const PUNCTUATIONS = ["contextual", "full", "half"] as const;
 /** How wide a punctuation mark is set: by its neighbours (stone's squeezing), always one em, or always half. */
 export type Punctuation = (typeof PUNCTUATIONS)[number];
 
+export const WAOU_GAPS = ["none", "eighth", "quarter"] as const;
+/** 和欧間: the fixed space between a kana or kanji and an adjacent Western character, none, an eighth or a quarter of the effective size. */
+export type WaouGap = (typeof WAOU_GAPS)[number];
+
 export interface Appearance {
   readonly direction: Direction;
   readonly type: TypeChoice;
@@ -55,6 +59,7 @@ export interface Appearance {
    */
   readonly preferLineLength: boolean;
   readonly latinSizing: LatinSizing;
+  readonly waou: WaouGap;
 }
 
 /** The smallest size preferLineLength shrinks the type to. Below it the line gets fewer characters. */
@@ -74,4 +79,5 @@ export const DEFAULT_APPEARANCE: Appearance = {
   maxColumnEm: 30,
   preferLineLength: false,
   latinSizing: "modest",
+  waou: "quarter",
 };
