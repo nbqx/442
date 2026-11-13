@@ -88,10 +88,20 @@ export const COMMANDS: Branch = {
   ],
 };
 
-/** What a right click lists: the clipboard rows over a selection, everything else otherwise. */
+export const CREATE_NOTE: Leaf = plain("note.create", "注釈を作成", (app) => app.notes.create(), { onSelection: true });
+export const DELETE_NOTE: Leaf = plain("note.delete", "注釈を削除", (app) => app.notes.delete(), { onSelection: true });
+
+/** The note rows the editor state calls for. They follow the clipboard rows. */
+function noteRows(app: AppContext): readonly Leaf[] {
+  return [...(app.notes.canCreate() ? [CREATE_NOTE] : []), ...(app.notes.canDelete() ? [DELETE_NOTE] : [])];
+}
+
+/** What a right click lists: the clipboard rows over a selection, everything else otherwise, and the note rows in either. */
 export function contextMenu(app: AppContext): readonly CommandNode[] {
   const listed = COMMANDS.children.filter((n) => n.kind === "rule" || n.hidden !== true);
-  return hasSelection(app) ? listed.filter((n) => n.kind !== "rule" && n.onSelection === true) : listed;
+  const lastClipboard = listed.reduce((last, n, i) => (n.kind !== "rule" && n.onSelection === true ? i : last), -1);
+  const rows = [...listed.slice(0, lastClipboard + 1), ...noteRows(app), ...listed.slice(lastClipboard + 1)];
+  return hasSelection(app) ? rows.filter((n) => n.kind !== "rule" && n.onSelection === true) : rows;
 }
 
 /** A secondary press keeps a non-empty selection when it lands inside it, ends included. */

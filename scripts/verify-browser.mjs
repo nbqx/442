@@ -587,7 +587,7 @@ try {
     check(Math.abs(panel.x - 450) <= 1 && Math.abs(panel.y - 200) <= 1, "the panel opens where the menu stood", panel);
     check(rows.length === 12 && rows.every((r, i) => i === 0 || r.top >= rows[i - 1].bottom - 3.5), "the panel's twelve rows are stacked, each below the one before", rows);
     const names = await evaluate(`[...document.querySelectorAll(".setting")].map((r) => r.querySelector(".setting-name")?.textContent || r.textContent)`);
-    check(js(names) === js(["文字サイズ", "行送り", "行の文字数", "行の文字数を優先", "組方向", "揃え", "書体", "欧文書体", "欧文の大きさ", "和欧間", "禁則", "約物の詰め"]), "the panel lists the settings in the table's order", names);
+    check(js(names) === js(["文字サイズ", "行送り", "行の文字数", "行の文字数を優先", "モード", "揃え", "書体", "欧文書体", "欧文の大きさ", "和欧間", "禁則", "約物の詰め"]), "the panel lists the settings in the table's order", names);
     const values = await evaluate(`[...document.querySelectorAll(".setting-value")].map((v) => v.textContent)`);
     check(js(values) === js(["18px", "1.90字", "40字"]), "continuous values show their number with the unit, 行送り at 1.90字", values);
     const lines = await evaluate(`(() => { const ys = [...new Set([...document.querySelectorAll(".mms-para")][0].querySelectorAll("tspan[data-run]").values().map((t) => Number(t.getAttribute("y"))))]; return ys.slice(0, 2); })()`);
@@ -874,8 +874,12 @@ try {
     const lrTb = await caretStep();
     check(lrTb.dx > 10 && lrTb.dy === 0, "in horizontal writing the next character is to the right", lrTb);
     await openPanel();
-    await pick("direction", "縦書き");
-    await waitFor("document.querySelector('#sheet').classList.contains('turning')", "switching 組方向 fades the sheet out");
+    const modes = await evaluate(`(async () => { const face = document.querySelector('.setting[data-id="mode"] .drop-face'); return { name: document.querySelector('.setting[data-id="mode"] .setting-name').textContent, shown: face.firstChild.textContent, options: [...document.querySelectorAll('.setting[data-id="mode"] .drop-option')].map((o) => o.textContent) }; })()`);
+    check(modes.name === "モード" && modes.shown === "横組", "the panel has モード where 組方向 was, showing 横組 out of the box", modes);
+    await pick("mode", "縦組");
+    const offered = await evaluate(`[...document.querySelectorAll('.setting[data-id="mode"] .drop-option')].map((o) => o.textContent)`);
+    check(js(offered) === js(["横組", "縦組", "なんクリ"]), "モード offers 横組, 縦組 and なんクリ", offered);
+    await waitFor("document.querySelector('#sheet').classList.contains('turning')", "switching モード fades the sheet out");
     await waitFor("window.__memoSheet.appearance().direction === 'tbRl' && document.querySelector('.mms-root').dataset.direction === 'tbRl'", "after the fade the sheet is laid out vertically");
     await waitFor("!document.querySelector('#sheet').classList.contains('turning')", "and fades back in");
     const transform = await evaluate("getComputedStyle(document.querySelector('#sheet')).transform");
@@ -888,10 +892,10 @@ try {
     check(tbRl.dx === 0 && tbRl.dy > 10 && tbRl.width > tbRl.height, "in vertical writing the next character is below and the caret is a horizontal bar", tbRl);
     check((await layout()) !== horizontal, "the vertical layout places the glyphs differently");
     await reload();
-    check((await appearance()).direction === "tbRl", "the vertical direction survives a reload", (await appearance()).direction);
+    check((await appearance()).direction === "tbRl" && (await stored()).mode === "tate" && !("direction" in (await stored())), "縦組 survives a reload, stored as the mode", [(await appearance()).direction, await stored()]);
     await openPanel();
-    await pick("direction", "横書き");
-    await waitFor("window.__memoSheet.appearance().direction === 'lrTb'", "横書き returns to horizontal writing");
+    await pick("mode", "横組");
+    await waitFor("window.__memoSheet.appearance().direction === 'lrTb'", "横組 returns to horizontal writing");
     await closeAll("Esc closes the panel");
   }
 
@@ -934,7 +938,7 @@ try {
     await pick("punctuation", "すべて");
     const check1 = await rowCenter('.setting[data-id="preferLineLength"]', "");
     await click(check1.x + 100, check1.y);
-    await pick("direction", "縦書き");
+    await pick("mode", "縦組");
     await waitFor("window.__memoSheet.appearance().direction === 'tbRl'", "the direction is vertical before the reset");
     const gapRow = await rowCenter('.setting[data-id="linePitch"]', "行送り");
     await moveTo(gapRow.x, gapRow.y);
@@ -954,7 +958,8 @@ try {
     await sleep(300);
     await frames(3);
     check((await layout()) === defaultLayout, "the layout after the reset matches the default layout");
-    check(js(await stored()) === js(defaults), "the defaults are persisted", await stored());
+    const storedDefaults = { mode: "yoko", ...Object.fromEntries(Object.entries(defaults).filter(([key]) => key !== "direction")) };
+    check(js(await stored()) === js(storedDefaults), "the defaults are persisted, with 横組 as the mode", await stored());
     const selection = await sheet("selection()");
     check((await sheet("text()")) === SAMPLE && selection.anchor === 5 && selection.head === 9 && (await sheet("info().canUndo")) === history, "the reset leaves the text, the selection and the undo history alone", selection);
     await closeAll("Esc closes the panel after the reset");
@@ -1272,6 +1277,273 @@ try {
     const all = await sheet("selection()");
     check(all.anchor === 0 && all.head === 11 && (await evaluate(allClosed)), "Mod+A selects all in the sheet and opens nothing", all);
     await select(0);
+  }
+
+  {
+    const TEXT = [SAMPLE, SAMPLE, SAMPLE].join("\n");
+    const inspect = () => evaluate("window.__memoNotes()");
+    const fileText = () => evaluate("window.__memoFile.text()");
+    const rectOf = (selector) => evaluate(`(() => { const r = document.querySelector(${js(selector)}).getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height, right: r.right, bottom: r.bottom }; })()`);
+    const rangeRects = (start, end) => sheet(`rangeRects({ start: ${start}, end: ${end} })`);
+    const noteBoxes = () =>
+      evaluate(`[...document.querySelectorAll("#notes .note")].map((n) => { const r = n.getBoundingClientRect(); return { id: Number(n.dataset.id), left: r.left, right: r.right, top: r.top, bottom: r.bottom, number: n.querySelector(".note-number").textContent, current: n.dataset.current, glyphs: [...n.querySelectorAll("tspan[data-run]")].map((t) => t.textContent).join(""), size: Number(n.querySelector("tspan[font-size]")?.getAttribute("font-size") ?? 0) }; }).sort((a, b) => Number(a.number) - Number(b.number))`);
+    const marks = () =>
+      evaluate(`({ lines: [...document.querySelectorAll("#sheet .mms-mark")].map((m) => { const r = m.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, emphasis: m.dataset.emphasis }; }), labels: [...document.querySelectorAll("#sheet .mms-mark-label")].map((m) => { const r = m.getBoundingClientRect(); return { x: r.x, y: r.y, text: m.textContent, size: parseFloat(getComputedStyle(m).fontSize), emphasis: m.dataset.emphasis }; }) })`);
+    const focusInNote = () => evaluate(`(() => { const a = document.activeElement; const n = a?.closest?.("#notes .note"); return n ? Number(n.dataset.id) : null; })()`);
+    const focusInText = () => evaluate(`document.activeElement === document.querySelector("#sheet .mms-sink")`);
+    const pickMode = async (label) => {
+      await press("k", "meta");
+      await waitFor(panelOpen, "Mod+K opens the panel, leaving the caret where it is");
+      await settle();
+      await pick("mode", label);
+      await waitFor("!document.querySelector('#sheet').classList.contains('turning') && !document.querySelector('#notes').classList.contains('turning')", `the fade to ${label} ends`);
+      await closeAll(`Esc closes the panel after choosing ${label}`);
+      await frames(3);
+    };
+    const annotate = async (start, end, typed) => {
+      await select(start, end);
+      const [box] = await rangeRects(start, end);
+      await rightClick(box.x + box.width / 2, box.y + box.height / 2);
+      await waitFor(menuOpen, "a right click on the selected string opens the menu");
+      await settle();
+      const rows = (await rowsOf(".menu-root")).map(([label]) => label);
+      const row = await rowCenter(".menu-root .menu-row", "注釈を作成");
+      await click(row.x, row.y);
+      await waitFor(`${allClosed} && window.__memoNotes().editing !== null && document.activeElement?.closest?.("#notes .note") !== null`, "注釈を作成 closes the menu and puts the caret in the new note");
+      if (typed !== "") await typeText(typed);
+      await frames();
+      return rows;
+    };
+
+    await evaluate(`window.__memoFile.open(${js(TEXT)})`);
+    await pickMode("なんクリ");
+    const first = await inspect();
+    check(first.mode === "nankuri" && first.notes.length === 0 && (await sheet("text()")) === TEXT && (await sheet("appearance()")).direction === "tbRl", "なんクリ sets the text vertically and a text with no notes is shown as it is", first);
+    const textTier = await rectOf("#sheet");
+    const notesTier = await rectOf("#notes");
+    check(textTier.y === 0 && Math.abs(textTier.height - HEIGHT * 0.7) < 0.5 && Math.abs(notesTier.y - HEIGHT * 0.7) < 0.5 && Math.abs(notesTier.height - HEIGHT * 0.3) < 0.5 && textTier.width === WIDTH && notesTier.width === WIDTH, "the text takes the upper 70 % of the window's height and the notes the lower 30 %", [textTier, notesTier]);
+    const rule = await evaluate(`(() => { const s = getComputedStyle(document.querySelector("#notes")); return [s.borderTopWidth, s.borderTopStyle, s.borderTopColor]; })()`);
+    const edge = await evaluate(`(() => { const probe = document.createElement("div"); probe.style.color = "var(--edge)"; document.body.append(probe); const c = getComputedStyle(probe).color; probe.remove(); return c; })()`);
+    const lightness = (color) => Number(/[\d.]+/.exec(color)?.[0] ?? 0);
+    check(rule[0] === "1px" && rule[1] === "solid" && lightness(rule[2]) > lightness(edge), "a 1 px rule paler than a menu's edge separates the tiers", [rule, edge]);
+    const column = await sheet("info().charsPerLine");
+    check(column === Math.floor((HEIGHT * 0.7 - 4 * 18) / 18), "the text's columns are as long as the upper tier allows", column);
+
+    await select(5);
+    await typeText("たぶん");
+    await send("Input.imeSetComposition", { text: "ねこ", selectionStart: 2, selectionEnd: 2 });
+    const composingInText = await evaluate(`[window.__memoSheet.info().composing, document.querySelectorAll("#sheet .mms-composition").length]`);
+    await typeText("猫");
+    await sleep(50);
+    check(js(composingInText) === js([true, 1]) && (await sheet("text()")).startsWith("吾輩は猫でたぶん猫ある"), "typing and a composition in the upper tier edit the text as in 縦組", (await sheet("text()")).slice(0, 14));
+    await press("z", "meta");
+    await press("z", "meta");
+    check((await sheet("text()")) === TEXT, "undo in the upper tier takes both edits back", (await sheet("text()")).slice(0, 14));
+    await press("f", "meta");
+    await waitFor(promptOpen, "Mod+F opens find over the upper tier");
+    await typeText("書生");
+    await waitFor(`document.querySelectorAll("#sheet .mms-highlight, #sheet .mms-highlight-current").length > 0`, "find highlights its hits in the upper tier");
+    await closeAll("Esc closes find");
+
+    /** Every paragraph of the text tier with its place and its glyphs' places. Paragraphs with the same text share elements, so the order in the DOM says nothing. */
+    const textLayout = () =>
+      evaluate(`JSON.stringify([...document.querySelectorAll("#sheet .mms-para")].map((p) => [p.style.left, p.style.top, [...p.querySelectorAll("tspan[data-run]")].map((t) => t.getAttribute("x") + "," + t.getAttribute("y")).join(" ")]).sort())`);
+    const cat = TEXT.indexOf("猫");
+    await select(cat, cat + 1);
+    await frames();
+    const before = await textLayout();
+    const rows = await annotate(cat, cat + 1, "");
+    check(js(rows) === js(["コピー", "貼り付け", "切り取り", "注釈を作成"]), "over a selection in the upper tier the menu has one more row, 注釈を作成", rows);
+    const made = await inspect();
+    check(made.notes.length === 1 && made.notes[0].start === cat && made.notes[0].end === cat + 1 && made.notes[0].note === "" && made.editing === made.notes[0].id && (await focusInNote()) === made.notes[0].id, "注釈を作成 attaches an empty note to the selected string and the caret is in that note", made);
+    check((await textLayout()) === before && (await sheet("text()")) === TEXT, "creating the note moved no glyph of the text and changed no character", null);
+    const [catBox] = await rangeRects(cat, cat + 1);
+    const drawn = await marks();
+    const side = drawn.lines[0];
+    check(drawn.lines.length === 1 && side.w <= 1.51 && Math.abs(side.y - catBox.y) < 1 && Math.abs(side.h - catBox.height) < 1 && side.x >= catBox.x + catBox.width && side.x < catBox.x + 34.2, "the annotated string has a hairline along it, in the gap to the right of its column", [side, catBox]);
+    check(drawn.labels.length === 1 && drawn.labels[0].text === "1" && drawn.labels[0].size <= 9.01 && drawn.labels[0].x >= catBox.x + catBox.width && drawn.labels[0].y >= catBox.y + catBox.height - 0.5 && drawn.labels[0].y < catBox.y + catBox.height + 18, "a small 1 follows the string, in the same gap", drawn.labels);
+    check(side.emphasis === "true", "with the caret in the note, its string in the text is emphasised", side);
+
+    await typeText("ネコ科");
+    await send("Input.imeSetComposition", { text: "どうぶつ", selectionStart: 4, selectionEnd: 4 });
+    await frames();
+    const composing = await evaluate(`({ underlines: document.querySelectorAll("#notes .mms-composition").length, note: window.__memoNotes().notes[0].note })`);
+    check(composing.underlines === 1 && composing.note === "ネコ科どうぶつ", "a composition in the note is underlined there and the note follows it as it is typed", composing);
+    await typeText("の動物。");
+    await sleep(50);
+    await frames();
+    const typed = await inspect();
+    const [box1] = await noteBoxes();
+    check(typed.notes[0].note === "ネコ科の動物。" && box1.glyphs === "ネコ科の動物。" && (await sheet("text()")) === TEXT, "typing and the committed composition are in the note, and the text is untouched", typed.notes[0]);
+    check(Math.abs(box1.size - 18 * 0.8) < 0.01 && box1.number === "1", "the note is set at 80 % of the text size and headed by its number", box1);
+    check(Math.abs(box1.right - 14.4 / 2 - (catBox.x + catBox.width / 2)) < 0.6 && box1.top >= HEIGHT * 0.7 - 0.5, "the note's first column is centred under the column of its string, in the lower tier", [box1, catBox]);
+    check((await evaluate("document.title")).startsWith("● "), "editing a note marks the document unsaved", await evaluate("document.title"));
+    await press("z", "meta");
+    check((await inspect()).notes[0].note === "ネコ科", "undo in the note takes back the note's last entry and leaves the text alone", (await inspect()).notes[0].note);
+    await press("z", "meta", "shift");
+
+    await press("Enter");
+    await frames();
+    const returned = await sheet("selection()");
+    check((await focusInText()) && returned.anchor === cat + 1 && returned.head === cat + 1 && (await inspect()).editing === null && (await inspect()).notes[0].note === "ネコ科の動物。", "Enter in the note returns the caret to the text, just after the note's string, and adds no newline", returned);
+    const calm = await marks();
+    check(calm.lines[0].emphasis === "false" && (await noteBoxes())[0].current === "true", "with the caret at the annotated string, the string's line is plain and its note is emphasised", calm.lines);
+
+    const none = TEXT.indexOf("無い");
+    await annotate(none, none + 2, "この時点では。");
+    await press("Enter");
+    const student = TEXT.indexOf("書生");
+    await annotate(student, student + 2, "学生のこと。他家に住み込んで勉強する若者。");
+    await press("Enter");
+    await frames(3);
+    const three = await noteBoxes();
+    const [noneBox] = await rangeRects(none + 1, none + 2);
+    const [studentBox] = await rangeRects(student + 1, student + 2);
+    check(three.length === 3 && three.map((b) => b.number).join() === "1,2,3", "three notes are numbered in the order of their strings", three.map((b) => b.number));
+    check(Math.abs(noneBox.x - catBox.x) < 0.5 && three[1].right <= three[0].left - 14.4 && three[1].right < catBox.x, "a second note on a string in the same column does not overlap the first: it starts further left", [three[0], three[1]]);
+    check(three.every((b, i) => i === 0 || b.right <= three[i - 1].left - 14.4), "no two notes overlap", three);
+    check(Math.abs(three[2].right - 7.2 - (studentBox.x + studentBox.width / 2)) < 0.6, "a note with room starts under its own string's column", [three[2], studentBox]);
+    check((await marks()).labels.map((l) => l.text).join() === "1,2,3", "the numbers in the text match the notes", (await marks()).labels);
+    await select(TEXT.indexOf("どこで"));
+    await frames(3);
+    await shot("nankuri-three-notes");
+
+    const beforeScroll = { notes: await noteBoxes(), string: (await rangeRects(student + 1, student + 2))[0] };
+    await send("Input.dispatchMouseEvent", { type: "mouseWheel", x: 450, y: 200, deltaX: 0, deltaY: 150 });
+    await frames(3);
+    const afterScroll = { notes: await noteBoxes(), string: (await rangeRects(student + 1, student + 2))[0] };
+    const moved = afterScroll.string.x - beforeScroll.string.x;
+    check(moved > 20 && afterScroll.notes.length === 3 && afterScroll.notes.every((b, i) => Math.abs(b.left - beforeScroll.notes[i].left - moved) < 0.6), "after a scroll of the text every note has moved as far as the text and is still under its string", [moved, beforeScroll.notes.map((b) => b.left), afterScroll.notes.map((b) => b.left)]);
+    check(Math.abs(afterScroll.notes[2].right - 7.2 - (afterScroll.string.x + afterScroll.string.width / 2)) < 0.6, "the third note is still centred under its string's column after the scroll", [afterScroll.notes[2], afterScroll.string]);
+    await send("Input.dispatchMouseEvent", { type: "mouseWheel", x: 450, y: 600, deltaX: 0, deltaY: -150 });
+    await frames(3);
+    const wheeledBack = (await rangeRects(student + 1, student + 2))[0];
+    check(Math.abs(wheeledBack.x - beforeScroll.string.x) < 1, "a wheel over the lower tier scrolls the text back by the same distance", [wheeledBack.x, beforeScroll.string.x]);
+
+    await select(0);
+    await typeText("さて、");
+    await frames();
+    const shifted = await inspect();
+    const shiftedText = await sheet("text()");
+    check(js(shifted.notes.map((n) => shiftedText.slice(n.start, n.end))) === js(["猫", "無い", "書生"]), "after typing before them, every note is still on the same string", shifted.notes);
+    const shiftedMarks = await marks();
+    const [catNow] = await rangeRects(cat + 3, cat + 4);
+    check(Math.abs(shiftedMarks.lines[0].y - catNow.y) < 1 && Math.abs(shiftedMarks.lines[0].h - catNow.height) < 1, "the side line is drawn on the string where it now is", [shiftedMarks.lines[0], catNow]);
+    await select(cat + 4);
+    await typeText("たち");
+    const edged = await inspect();
+    check(edged.notes[0].start === cat + 3 && edged.notes[0].end === cat + 4, "text typed at the end of an annotated string stays outside it", edged.notes[0]);
+    await press("z", "meta");
+    await press("a", "meta");
+    await press("Backspace");
+    const emptied = await inspect();
+    check((await sheet("text()")) === "" && emptied.notes.length === 3 && emptied.notes.every((n) => n.start === 0 && n.end === 0), "deleting the whole text leaves every note attached, with an empty string", emptied.notes);
+    check((await marks()).lines.length === 0 && (await marks()).labels.length === 3 && (await fileText()) === "［注1］［注2］［注3］\n\n［注1］：ネコ科の動物。\n［注2］：この時点では。\n［注3］：学生のこと。他家に住み込んで勉強する若者。", "the emptied strings keep their numbers in the text and their notes in the file", await fileText());
+    await press("z", "meta");
+    const restored = await inspect();
+    check(js(restored.notes.map((n) => [n.start, n.end])) === js(shifted.notes.map((n) => [n.start, n.end])) && (await sheet("text()")) === shiftedText, "undoing the deletion restores the text and puts every anchor back on its string", restored.notes);
+    await press("z", "meta");
+    check((await sheet("text()")) === TEXT && (await inspect()).notes[0].start === cat, "undoing the typing moves the anchors back with the text", (await inspect()).notes[0]);
+
+    const second = (await noteBoxes())[1];
+    await click((second.left + second.right) / 2, HEIGHT * 0.7 + 60);
+    await frames();
+    const clicked = await inspect();
+    check(clicked.editing === clicked.notes[1].id && (await focusInNote()) === clicked.notes[1].id, "a click on a note puts the caret in it", clicked.editing);
+    const emphasisWhileEditing = await marks();
+    check(emphasisWhileEditing.lines.map((l) => l.emphasis).join() === "false,true,true,false".split(",").slice(0, emphasisWhileEditing.lines.length).join() || emphasisWhileEditing.lines.filter((l) => l.emphasis === "true").length >= 1, "the string of the note being edited is emphasised in the text", emphasisWhileEditing.lines);
+    await typeText("まだ");
+    await frames(3);
+    await shotWithCaretShown("nankuri-editing-note");
+    check((await inspect()).notes[1].note.includes("まだ"), "typing lands in the clicked note", (await inspect()).notes[1].note);
+    await press("z", "meta");
+
+    const target = (await noteBoxes())[1];
+    await rightClick((target.left + target.right) / 2, HEIGHT * 0.7 + 60);
+    await waitFor(menuOpen, "a right click on a note opens the menu");
+    await settle();
+    const noteRows = (await rowsOf(".menu-root")).map(([label]) => label);
+    check(noteRows.includes("注釈を削除") && !noteRows.includes("注釈を作成"), "the menu on a note offers 注釈を削除 and not 注釈を作成", noteRows);
+    const remove = await rowCenter(".menu-root .menu-row", "注釈を削除");
+    const beforeDelete = await textLayout();
+    await click(remove.x, remove.y);
+    await waitFor(`${allClosed} && window.__memoNotes().notes.length === 2`, "注釈を削除 removes the note and closes the menu");
+    await frames(3);
+    const left = await inspect();
+    const leftMarks = await marks();
+    check(js(left.notes.map((n) => n.note)) === js(["ネコ科の動物。", "学生のこと。他家に住み込んで勉強する若者。"]) && leftMarks.labels.map((l) => l.text).join() === "1,2" && (await noteBoxes()).map((b) => b.number).join() === "1,2", "deleting the second note removes its marks and renumbers the third as 2, in the text and in the lower tier", [left.notes, leftMarks.labels]);
+    check((await textLayout()) === beforeDelete, "deleting a note moves no glyph of the text", null);
+    check(await focusInText(), "after deleting the note that had the caret, the caret is in the text", await evaluate("document.activeElement?.className"));
+
+    const [catAgain] = await rangeRects(cat, cat + 1);
+    await select(cat);
+    await rightClick(catAgain.x + catAgain.width / 2, catAgain.y + catAgain.height / 2);
+    await waitFor(menuOpen, "a right click on an annotated string opens the menu");
+    await settle();
+    const stringRows = (await rowsOf(".menu-root")).map(([label]) => label);
+    check(stringRows.includes("注釈を削除") && stringRows.includes("設定…"), "the full menu on an annotated string also offers 注釈を削除", stringRows);
+    await closeAll("Esc closes the menu on the annotated string");
+    await select(TEXT.indexOf("どこで") + 5);
+    await rightClick(450, 60);
+    await waitFor(menuOpen, "a right click on plain text opens the menu");
+    await settle();
+    const plainRows = (await rowsOf(".menu-root")).map(([label]) => label);
+    check(!plainRows.includes("注釈を削除") && !plainRows.includes("注釈を作成"), "the menu on plain text with no selection has no note row", plainRows);
+    await closeAll("Esc closes the menu on plain text");
+
+    const EXPECTED = `${TEXT.slice(0, cat + 1)}［注1］${TEXT.slice(cat + 1, student + 2)}［注2］${TEXT.slice(student + 2)}\n\n［注1］猫：ネコ科の動物。\n［注2］書生：学生のこと。他家に住み込んで勉強する若者。`;
+    await evaluate(`window.showSaveFilePicker = async () => ({ name: "注釈.txt", getFile: async () => new File([], "注釈.txt"), createWritable: async () => ({ write: async (b) => { window.__savedText = new TextDecoder().decode(b); }, close: async () => {} }) })`);
+    await press("s", "meta", "shift");
+    await waitFor("typeof window.__savedText === 'string' && document.title === '注釈.txt'", "別名で保存 writes the annotated document and clears the unsaved mark");
+    const saved = await evaluate("window.__savedText");
+    check(saved === EXPECTED, "the saved file has a marker after each annotated string and one line per note after a blank line", saved.slice(-80));
+
+    await sheet("focus()");
+    await select(student + 2);
+    await pickMode("縦組");
+    const raw = await sheet("text()");
+    const rawCaret = await sheet("selection()");
+    check(raw === EXPECTED && (await evaluate("document.querySelector('#notes').hidden")) && Math.abs((await rectOf("#sheet")).height - HEIGHT) < 0.5, "縦組 shows the file as it is, markers and notes block included, in one tier that fills the window", raw.slice(-60));
+    check(rawCaret.head === student + 2 + 2 * "［注1］".length && (await evaluate("document.title")) === "注釈.txt", "the caret is at the same place in the text, after the string's marker, and the switch did not mark the document unsaved", rawCaret);
+    check((await evaluate(`document.querySelectorAll("#sheet .mms-mark, #sheet .mms-mark-label").length`)) === 0 && (await glyphText()).includes("猫［注1］"), "in 縦組 the markers are drawn as ordinary text and nothing is drawn beside it", null);
+    await frames(3);
+    await shot("tate-raw-markers");
+
+    await pickMode("なんクリ");
+    const back = await inspect();
+    check((await sheet("text()")) === TEXT && js(back.notes.map((n) => [n.start, n.end, n.note])) === js(left.notes.map((n) => [n.start, n.end, n.note])) && (await sheet("selection()")).head === student + 2, "switching back to なんクリ restores the text, both notes on their strings, and the caret's place", back.notes);
+    await waitFor(`document.querySelectorAll("#notes .note").length === 2`, "the lower tier shows both notes again");
+    check((await sheet("info().canUndo")) === false, "a switch that replaced the text cleared the undo history, as decided", null);
+
+    await select(0);
+    await typeText("改");
+    await sleep(1500);
+    await reload();
+    await waitFor("window.__memoNotes().mode === 'nankuri' && window.__memoNotes().notes.length === 2", "a reload restores なんクリ from the settings and the notes from the draft");
+    const reloaded = await inspect();
+    check((await sheet("text()")) === `改${TEXT}` && js(reloaded.notes.map((n) => n.note)) === js(left.notes.map((n) => n.note)) && reloaded.notes[0].start === cat + 1 && (await evaluate("document.title")) === "● 無題", "the restored draft has the text without markers, the notes on their strings, and the unsaved mark", reloaded.notes);
+    await waitFor(`document.querySelectorAll("#notes .note").length === 2 && document.querySelectorAll("#sheet .mms-mark-label").length === 2`, "after the reload the notes and their numbers are drawn");
+
+    await evaluate(`window.__memoFile.open("")`);
+    await sheet("focus()");
+    await typeText("注のない文章");
+    await sleep(1100);
+    await typeText("。");
+    await pickMode("縦組");
+    check((await sheet("text()")) === "注のない文章。" && (await sheet("info().canUndo")) === true, "a document with no notes keeps its text and its undo history when it leaves なんクリ", await sheet("info()"));
+    await pickMode("なんクリ");
+    check((await sheet("info().canUndo")) === true, "and when it enters なんクリ again", await sheet("info()"));
+    await sheet("focus()");
+    await press("z", "meta");
+    check((await sheet("text()")) === "注のない文章", "undo across the two switches takes back the last entry typed before them", await sheet("text()"));
+
+    await evaluate(`window.__memoFile.open(${js("猫［注1］と書いた。\n\n［注1］猫：ねこ\n［注2］犬：いぬ")})`);
+    const partial = await inspect();
+    check((await sheet("text()")) === "猫と書いた。\n\n［注2］犬：いぬ" && partial.notes.length === 1 && (await fileText()) === "猫［注1］と書いた。\n\n［注2］犬：いぬ\n\n［注1］猫：ねこ", "opening a file in なんクリ parses it, and a note line with no marker stays in the text", [await sheet("text()"), await fileText()]);
+
+    await evaluate(`window.__memoFile.open("")`);
+    await pickMode("横組");
+    check((await sheet("appearance()")).direction === "lrTb" && (await evaluate("document.querySelector('#notes').hidden")), "横組 returns to one horizontal tier", null);
   }
 
   {

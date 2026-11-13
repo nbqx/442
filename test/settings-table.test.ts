@@ -4,7 +4,22 @@ import { LINE_PITCH, MEASURE, SETTINGS, SIZE, formatValue, fraction, settled } f
 
 describe("the settings table", () => {
   it("lists the twelve settings in the panel's order", () => {
-    expect(SETTINGS.map((s) => s.label)).toEqual(["文字サイズ", "行送り", "行の文字数", "行の文字数を優先", "組方向", "揃え", "書体", "欧文書体", "欧文の大きさ", "和欧間", "禁則", "約物の詰め"]);
+    expect(SETTINGS.map((s) => s.label)).toEqual(["文字サイズ", "行送り", "行の文字数", "行の文字数を優先", "モード", "揃え", "書体", "欧文書体", "欧文の大きさ", "和欧間", "禁則", "約物の詰め"]);
+  });
+
+  it("offers モード as 横組, 縦組 and なんクリ, where 組方向 was, with 横組 the default", () => {
+    const mode = SETTINGS.find((s) => s.id === "mode");
+    if (mode?.kind !== "pick") throw new Error("pick expected");
+    expect(SETTINGS.findIndex((s) => s.id === "mode")).toBe(4);
+    expect(mode.options.map((o) => o.label)).toEqual(["横組", "縦組", "なんクリ"]);
+    expect(mode.options.map((o) => o.isCurrent(DEFAULT_APPEARANCE))).toEqual([true, false, false]);
+    expect(mode.options.map((o) => o.apply(DEFAULT_APPEARANCE).mode)).toEqual(["yoko", "tate", "nankuri"]);
+    expect(mode.fonts).toBeNull();
+  });
+
+  it("edits the column cap in 縦組 and in なんクリ, and the line cap in 横組", () => {
+    expect(MEASURE.write({ ...DEFAULT_APPEARANCE, mode: "nankuri" }, 25)).toMatchObject({ maxInlineEm: 40, maxColumnEm: 25 });
+    expect(MEASURE.write({ ...DEFAULT_APPEARANCE, mode: "yoko" }, 25)).toMatchObject({ maxInlineEm: 25, maxColumnEm: 30 });
   });
 
   it("offers 和欧間 as なし, 八分 and 四分, with 四分 the default", () => {
@@ -52,7 +67,7 @@ describe("the settings table", () => {
   it("reads a window-wide line as the longest line length and writes the longest back as window-wide", () => {
     expect(MEASURE.read({ ...DEFAULT_APPEARANCE, maxInlineEm: null })).toBe(MEASURE.range.max);
     expect(MEASURE.write(DEFAULT_APPEARANCE, MEASURE.range.max).maxInlineEm).toBeNull();
-    expect(MEASURE.write({ ...DEFAULT_APPEARANCE, direction: "tbRl" }, 25)).toMatchObject({ maxInlineEm: 40, maxColumnEm: 25 });
+    expect(MEASURE.write({ ...DEFAULT_APPEARANCE, mode: "tate" }, 25)).toMatchObject({ maxInlineEm: 40, maxColumnEm: 25 });
     expect(formatValue(MEASURE, MEASURE.range.max).value).toBe("窓幅");
   });
 

@@ -2,7 +2,6 @@ import {
   ALIGNS,
   DEFAULT_APPEARANCE,
   DEFAULT_TYPE,
-  DIRECTIONS,
   FONT_CLASSES,
   LATIN_SIZINGS,
   PUNCTUATIONS,
@@ -12,7 +11,8 @@ import {
   type Appearance,
   type TypeChoice,
 } from "./appearance";
-import type { AppearanceTarget } from "./direction-fade";
+import { MODES, modeOfDirection, previewMode } from "./mode";
+import type { AppearanceTarget } from "./mode-fade";
 import { KINSOKU_VALUES, LINE_PITCH, MEASURE, SIZE, clampTo, type ContinuousSetting } from "./settings-table";
 
 export const SETTINGS_KEY = "memo.settings.v1";
@@ -57,13 +57,13 @@ function parseType(v: unknown): TypeChoice {
 export function parseSettings(raw: unknown): Settings {
   const d = DEFAULT_APPEARANCE;
   const a = isRecord(raw) && isRecord(raw["appearance"]) ? raw["appearance"] : {};
-  const direction = DIRECTIONS.find((x) => x === a["direction"]) ?? d.direction;
+  const mode = MODES.find((x) => x === a["mode"]) ?? modeOfDirection(a["direction"]) ?? d.mode;
   const punctuation = PUNCTUATIONS.find((x) => x === a["punctuation"]) ?? d.punctuation;
   const align = ALIGNS.find((x) => x === a["align"]) ?? d.align;
   return {
     version: 1,
     appearance: {
-      direction,
+      mode,
       type: parseType(a["type"]),
       size: clampedNumber(a["size"], SIZE, d.size),
       linePitch: clampedNumber(a["linePitch"], LINE_PITCH, d.linePitch),
@@ -94,7 +94,7 @@ export interface SettingsStore {
   update(f: (s: Settings) => Settings): void;
   /** Persists without touching the sheet, for a caller whose previews are easing toward this value. */
   settle(a: Appearance): void;
-  /** Shows a value without persisting it. */
+  /** Shows a value without persisting it. The mode it shows is previewMode()'s. */
   preview(a: Appearance): void;
   /** Shows the persisted value again. */
   revert(): void;
@@ -120,7 +120,7 @@ export function settingsStore(initial: Settings, sheet: AppearanceTarget, storag
       apply(current.appearance);
     },
     settle: (a) => persist(parseSettings({ ...current, appearance: a })),
-    preview: (a) => apply(parseSettings({ appearance: a }).appearance),
+    preview: (a) => apply(parseSettings({ appearance: { ...a, mode: previewMode(current.appearance.mode, a.mode) } }).appearance),
     revert: () => apply(current.appearance),
   };
 }

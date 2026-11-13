@@ -1,33 +1,37 @@
-import type { Appearance, SheetHandle } from "@memo/sheet";
+import type { Appearance } from "./appearance";
 
-export type AppearanceTarget = Pick<SheetHandle, "appearance" | "setAppearance">;
+/** Where the app's settings are shown. */
+export interface AppearanceTarget {
+  appearance(): Appearance;
+  setAppearance(a: Appearance): void;
+}
 
 const FADE_MS = 200;
 
 /**
- * A change of writing direction fades the sheet out, applies the latest requested appearance, and
- * fades it back in. Every other change goes straight through. The fade is a CSS transition on the
- * element, so the sheet itself is never rotated or moved.
+ * A change of mode fades the sheet out, applies the latest requested appearance, and fades it back
+ * in. Every other change goes straight through. The fade is a CSS transition on the elements, so
+ * the sheet itself is never rotated or moved.
  */
-export function fadingDirection(sheet: AppearanceTarget, element: HTMLElement): AppearanceTarget {
+export function fadingMode(target: AppearanceTarget, elements: readonly HTMLElement[]): AppearanceTarget {
   let pending: Appearance | null = null;
   return {
-    appearance: () => pending ?? sheet.appearance(),
+    appearance: () => pending ?? target.appearance(),
     setAppearance(a) {
       if (pending !== null) {
         pending = a;
         return;
       }
-      if (a.direction === sheet.appearance().direction) {
-        sheet.setAppearance(a);
+      if (a.mode === target.appearance().mode) {
+        target.setAppearance(a);
         return;
       }
       pending = a;
-      element.classList.add("turning");
+      for (const element of elements) element.classList.add("turning");
       window.setTimeout(() => {
-        if (pending !== null) sheet.setAppearance(pending);
+        if (pending !== null) target.setAppearance(pending);
         pending = null;
-        element.classList.remove("turning");
+        for (const element of elements) element.classList.remove("turning");
       }, FADE_MS);
     },
   };
