@@ -528,37 +528,54 @@ try {
 
   {
     await typeText("未保存");
-    await openMenuAt(300, 160, "the menu opens over unsaved text");
-    const file = await rowCenter(".menu-root .menu-row", "ファイル");
-    await moveTo(file.x, file.y);
-    await waitFor(subOpen, "the ファイル menu opens over unsaved text");
+    const openFile = async (proves) => {
+      await openMenuAt(300, 160, `the menu opens ${proves}`);
+      const file = await rowCenter(".menu-root .menu-row", "ファイル");
+      await moveTo(file.x, file.y);
+      await waitFor(subOpen, `the ファイル menu opens ${proves}`);
+    };
+    const keptText = async () => (await sheet("text()")).includes("未保存") && (await evaluate("document.title")).startsWith("● ");
+    const askRows = async () => (await rowsOf(".menu-sub")).map(([label]) => label);
+    await openFile("over unsaved text");
     const fresh = await rowCenter(".menu-sub .menu-row", "新規");
     await click(fresh.x, fresh.y);
-    await waitFor(`document.querySelector('.menu-sub .menu-row .menu-label').textContent === '破棄して新規'`, "新規 over unsaved text asks inside the ファイル menu instead of discarding");
-    check(js((await rowsOf(".menu-sub")).map(([l]) => l)) === js(["破棄して新規", "やめる"]), "the question is two rows: discard and continue, or cancel", await rowsOf(".menu-sub"));
-    check((await sheet("text()")).includes("未保存"), "asking leaves the text untouched");
-    const cancel = await rowCenter(".menu-sub .menu-row", "やめる");
-    await click(cancel.x, cancel.y);
-    await waitFor(`document.querySelector('.menu-sub .menu-row .menu-label').textContent === '新規'`, "やめる goes back to the ファイル rows");
-    check((await sheet("text()")).includes("未保存"), "やめる keeps the text");
-    await closeAll("Esc closes the menu after cancelling");
+    await waitFor(`document.querySelector('.menu-sub .menu-row .menu-label').textContent === '新しく開きますか？'`, "新規 over unsaved text asks inside the ファイル menu instead of replacing it");
+    check(js(await askRows()) === js(["新しく開きますか？"]), "the 新規 question is exactly one row", await askRows());
+    await frames(3);
+    check((await keptText()) && (await evaluate(subOpen)), "the click that chose 新規 did not also confirm it: the text and the unsaved mark stay and the question is still shown");
+    const outside = { x: 8, y: 8 };
+    await click(outside.x, outside.y);
+    await waitFor(allClosed, "a click outside the menu dismisses the question");
+    check(await keptText(), "a click outside keeps the text and the unsaved mark");
+
+    await openFile("again for Esc");
+    const freshEsc = await rowCenter(".menu-sub .menu-row", "新規");
+    await click(freshEsc.x, freshEsc.y);
+    await waitFor(`document.querySelector('.menu-sub .menu-row .menu-label').textContent === '新しく開きますか？'`, "新規 asks again");
+    await closeAll("Esc dismisses the question");
+    check(await keptText(), "Esc keeps the text and the unsaved mark");
+
+    await openFile("to ask about 開く…");
+    const opening = await rowCenter(".menu-sub .menu-row", "開く…");
+    await click(opening.x, opening.y);
+    await waitFor(`document.querySelector('.menu-sub .menu-row .menu-label').textContent === '別のファイルを開きますか？'`, "開く… over unsaved text asks inside the ファイル menu");
+    check(js(await askRows()) === js(["別のファイルを開きますか？"]), "the 開く… question is exactly one row", await askRows());
+    await closeAll("Esc dismisses the 開く… question");
+    check(await keptText(), "the 開く… question left the text alone");
 
     await press("n", "meta");
     await frames(3);
     check((await evaluate(allClosed)) && (await sheet("text()")).includes("未保存"), "in the browser build Mod+N, which the browser keeps for a new window, is not registered: no menu opens and the text stays", await sheet("text()"));
-    await openMenuAt(300, 160, "the menu opens again to reach 新規");
-    const fileAgain = await rowCenter(".menu-root .menu-row", "ファイル");
-    await moveTo(fileAgain.x, fileAgain.y);
-    await waitFor(subOpen, "the ファイル menu opens again");
+    await openFile("to reach 新規 once more");
     const hints = await evaluate(`[...document.querySelectorAll(".menu-sub .menu-row")].map((r) => [r.querySelector(".menu-label")?.textContent, r.querySelector(".menu-key")?.textContent ?? ""])`);
     check(hints.find(([l]) => l === "新規")?.[1] === "" && hints.filter(([l]) => l !== "新規").every(([, k]) => k.length > 0), "in the browser build the 新規 row shows no shortcut hint and the other ファイル rows still show theirs", hints);
     const freshAgain = await rowCenter(".menu-sub .menu-row", "新規");
     await click(freshAgain.x, freshAgain.y);
-    await waitFor(`document.querySelector('.menu-sub .menu-row .menu-label').textContent === '破棄して新規'`, "新規 from the menu asks again");
-    const discard = await rowCenter(".menu-sub .menu-row", "破棄して新規");
-    await click(discard.x, discard.y);
-    await waitFor("window.__memoSheet.text() === '' && document.title === '無題'", "破棄して新規 discards the text and starts an untitled sheet");
-    check(await evaluate(allClosed), "the menus close after discarding");
+    await waitFor(`document.querySelector('.menu-sub .menu-row .menu-label').textContent === '新しく開きますか？'`, "新規 from the menu asks again");
+    await shot("question");
+    await click(freshAgain.x, freshAgain.y);
+    await waitFor("window.__memoSheet.text() === '' && document.title === '無題'", "a second click on the question row replaces the text and clears the unsaved mark");
+    check(await evaluate(allClosed), "the menus close after the question is confirmed");
   }
 
   {

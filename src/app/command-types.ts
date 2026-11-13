@@ -33,17 +33,12 @@ interface NodeBase {
   readonly onSelection?: boolean;
 }
 
-/** What a leaf asks before it runs, when running it would throw away unsaved text. */
-export interface Confirmation {
-  readonly proceed: string;
-  readonly cancel: string;
-}
-
 export interface Leaf extends NodeBase {
   readonly kind: "leaf";
   run(app: AppContext): void | Promise<void>;
   readonly enabled?: (app: AppContext) => boolean;
-  readonly confirm?: (app: AppContext) => Confirmation | null;
+  /** The question a leaf asks before it runs when running it would replace unsaved text, or null when it needs none. */
+  readonly confirm?: (app: AppContext) => string | null;
 }
 
 export interface Branch extends NodeBase {

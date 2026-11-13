@@ -1,11 +1,11 @@
 import type { SuspendToken } from "@memo/sheet";
-import type { Branch, CommandNode, Confirmation, Leaf, Prompt, PromptSession } from "../command-types";
+import type { Branch, CommandNode, Leaf, Prompt, PromptSession } from "../command-types";
 import type { Point } from "./dom";
 
 /** A leaf waiting for the user to say that unsaved text may go. */
 export interface Asking {
   readonly leaf: Leaf;
-  readonly question: Confirmation;
+  readonly question: string;
 }
 
 export interface Submenu {
