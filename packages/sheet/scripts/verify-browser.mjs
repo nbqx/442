@@ -1,0 +1,622 @@
+import { spawn } from "node:child_process";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+const HERE = dirname(fileURLToPath(import.meta.url));
+const DEMO = pathToFileURL(join(HERE, "..", "demo", "index.html")).href;
+const SHOTS = join(HERE, "..", "demo", "shots");
+const WIDTH = 900;
+const HEIGHT = 700;
+const MODIFIER = { alt: 1, ctrl: 2, meta: 4, shift: 8 };
+const KEYS = {
+  ArrowLeft: 37,
+  ArrowUp: 38,
+  ArrowRight: 39,
+  ArrowDown: 40,
+  Backspace: 8,
+  Delete: 46,
+  a: 65,
+  e: 69,
+  z: 90,
+};
+
+const failures = [];
+let passed = 0;
+
+function check(ok, proves, detail) {
+  if (ok) {
+    passed += 1;
+    console.log(`ok    ${proves}`);
+  } else {
+    failures.push(proves);
+    console.log(`FAIL  ${proves}${detail === undefined ? "" : `\n      got ${JSON.stringify(detail)}`}`);
+  }
+}
+
+const near = (a, b, tolerance = 0.6) => Math.abs(a - b) <= tolerance;
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const { port } = server.address();
+      server.close(() => resolve(port));
+    });
+  });
+}
+
+async function launch() {
+  const port = await freePort();
+  const profile = await mkdtemp(join(tmpdir(), "memo-sheet-verify-"));
+  const chrome = spawn(
+    CHROME,
+    [
+      "--headless=new",
+      `--remote-debugging-port=${port}`,
+      `--user-data-dir=${profile}`,
+      "--no-first-run",
+      "--no-default-browser-check",
+      `--window-size=${WIDTH},${HEIGHT}`,
+      "about:blank",
+    ],
+    { stdio: "ignore" },
+  );
+  const exited = new Promise((resolve) => chrome.once("exit", resolve));
+  const close = async () => {
+    chrome.kill();
+    await exited;
+    await rm(profile, { recursive: true, force: true });
+  };
+
+  for (let attempt = 0; attempt < 100; attempt++) {
+    try {
+      const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+      const page = targets.find((target) => target.type === "page");
+      if (page !== undefined) return { socketUrl: page.webSocketDebuggerUrl, close };
+    } catch {
+      if (chrome.exitCode !== null) break;
+    }
+    await sleep(100);
+  }
+  await close();
+  throw new Error(`Chrome did not open a DevTools page on port ${port} (exit code ${chrome.exitCode})`);
+}
+
+function connect(socketUrl) {
+  const socket = new WebSocket(socketUrl);
+  const waiting = new Map();
+  const pageErrors = [];
+  let nextId = 1;
+
+  socket.addEventListener("message", (message) => {
+    const data = JSON.parse(message.data);
+    if (data.id !== undefined) {
+      const { resolve, reject, method } = waiting.get(data.id);
+      waiting.delete(data.id);
+      if (data.error) reject(new Error(`${method} was refused: ${data.error.message}`));
+      else resolve(data.result);
+      return;
+    }
+    if (data.method === "Runtime.exceptionThrown") {
+      const { exceptionDetails } = data.params;
+      pageErrors.push(exceptionDetails.exception?.description ?? exceptionDetails.text);
+    }
+    if (data.method === "Runtime.consoleAPICalled" && data.params.type === "error") {
+      pageErrors.push(data.params.args.map((arg) => arg.value ?? arg.description).join(" "));
+    }
+  });
+
+  const send = (method, params = {}) =>
+    new Promise((resolve, reject) => {
+      const id = nextId++;
+      waiting.set(id, { resolve, reject, method });
+      socket.send(JSON.stringify({ id, method, params }));
+    });
+
+  const opened = new Promise((resolve, reject) => {
+    socket.addEventListener("open", resolve, { once: true });
+    socket.addEventListener("error", () => reject(new Error("the DevTools socket failed to open")), { once: true });
+  });
+
+  return { send, opened, pageErrors, close: () => socket.close() };
+}
+
+const { socketUrl, close: closeChrome } = await launch();
+const cdp = connect(socketUrl);
+await cdp.opened;
+const { send } = cdp;
+
+async function evaluate(expression) {
+  const { result, exceptionDetails } = await send("Runtime.evaluate", {
+    expression,
+    returnByValue: true,
+    awaitPromise: true,
+  });
+  if (exceptionDetails) {
+    throw new Error(`page threw on ${expression.slice(0, 80)}: ${exceptionDetails.exception?.description ?? exceptionDetails.text}`);
+  }
+  return result.value;
+}
+
+const frames = (count = 2) =>
+  evaluate(`new Promise((done) => { let left = ${count}; const tick = () => (--left <= 0 ? done(true) : requestAnimationFrame(tick)); requestAnimationFrame(tick); })`);
+
+const STATE = `(() => {
+  const s = sheet.selection();
+  const box = (el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; };
+  const caret = document.querySelector(".mms-caret");
+  const sink = document.querySelector(".mms-sink");
+  const scroller = document.querySelector(".mms-scroller");
+  return {
+    text: sheet.text(),
+    anchor: s.anchor,
+    head: s.head,
+    caret: box(caret),
+    look: caret.dataset.look,
+    sink: box(sink),
+    info: sheet.info(),
+    direction: document.querySelector(".mms-root").dataset.direction,
+    paragraphs: document.querySelectorAll(".mms-para").length,
+    selectionRects: document.querySelectorAll(".mms-selection").length,
+    underlines: document.querySelectorAll(".mms-composition").length,
+    scrollLeft: scroller.scrollLeft,
+    scrollTop: scroller.scrollTop,
+    focusOnSink: document.activeElement === sink,
+  };
+})()`;
+const state = () => evaluate(STATE);
+
+const js = (value) => JSON.stringify(value);
+const setText = (text) => evaluate(`sheet.setText(${js(text)})`);
+const select = (start, end = start) => evaluate(`sheet.select(sheetApi.range(${start}, ${end}))`);
+const appear = (overrides) =>
+  evaluate(`sheet.setAppearance({ ...sheetApi.DEFAULT_APPEARANCE, ...${js(overrides)} })`);
+
+async function press(key, ...modifiers) {
+  const mask = modifiers.reduce((sum, name) => sum + MODIFIER[name], 0);
+  const base = {
+    key,
+    code: key.length === 1 ? `Key${key.toUpperCase()}` : key,
+    windowsVirtualKeyCode: KEYS[key],
+    modifiers: mask,
+  };
+  await send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...base });
+  await send("Input.dispatchKeyEvent", { type: "keyUp", ...base });
+}
+
+async function typeCharacter(character) {
+  const base = { key: character, text: character, unmodifiedText: character };
+  await send("Input.dispatchKeyEvent", { type: "keyDown", ...base });
+  await send("Input.dispatchKeyEvent", { type: "keyUp", key: character });
+}
+
+async function pressEnter() {
+  const base = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 };
+  await send("Input.dispatchKeyEvent", { type: "keyDown", ...base, text: "\r" });
+  await send("Input.dispatchKeyEvent", { type: "keyUp", ...base });
+}
+
+async function mouse(type, point, options = {}) {
+  await send("Input.dispatchMouseEvent", { type, x: point.x, y: point.y, button: "left", clickCount: 1, ...options });
+}
+
+async function click(point, options = {}) {
+  await mouse("mousePressed", point, options);
+  await mouse("mouseReleased", point, options);
+}
+
+/** Where the caret is drawn for an offset, as a point just inside its line box. */
+async function pointOf(at) {
+  await select(at);
+  const { caret } = await state();
+  return { x: caret.x + caret.w / 2, y: caret.y + caret.h / 2 };
+}
+
+async function shot(name) {
+  await frames();
+  const { data } = await send("Page.captureScreenshot", { format: "png" });
+  await writeFile(join(SHOTS, `${name}.png`), Buffer.from(data, "base64"));
+  console.log(`shot  ${name}.png`);
+}
+
+const paste = (text) =>
+  evaluate(`(() => {
+    const data = new DataTransfer();
+    data.setData("text/plain", ${js(text)});
+    const event = new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true });
+    document.querySelector(".mms-sink").dispatchEvent(event);
+    return event.defaultPrevented;
+  })()`);
+
+try {
+  await mkdir(SHOTS, { recursive: true });
+  await send("Runtime.enable");
+  await send("Page.enable");
+  await send("Emulation.setDeviceMetricsOverride", { width: WIDTH, height: HEIGHT, deviceScaleFactor: 2, mobile: false });
+  await send("Emulation.setFocusEmulationEnabled", { enabled: true });
+  await send("Page.navigate", { url: DEMO });
+  for (let attempt = 0; attempt < 50 && !(await evaluate("typeof window.sheet === 'object'")); attempt++) await sleep(100);
+  await frames();
+
+  const LINE = 40;
+  const EM = 18;
+  const PITCH = EM * 1.9;
+  const TEXT_LEFT = (WIDTH - LINE * EM) / 2;
+
+  {
+    const first = await state();
+    check(first.focusOnSink && first.look === "blinking", "after focus() the hidden textarea has focus and the caret blinks", first);
+    check(first.paragraphs === 2, "the demo text mounts one element per non-empty paragraph", first.paragraphs);
+    check(near(first.caret.x, TEXT_LEFT) && near(first.caret.y, 2 * EM), "a 40 em line is centred in a 900 px window and starts under a 2 em margin", first.caret);
+    check(first.caret.w < first.caret.h, "the caret is a vertical bar in horizontal writing", first.caret);
+    const paper = await evaluate(`(() => { const s = getComputedStyle(document.querySelector(".mms-root")); return [s.backgroundColor, s.color, s.borderTopWidth, s.boxShadow]; })()`);
+    check(js(paper) === js(["rgb(255, 255, 255)", "rgb(26, 26, 26)", "0px", "none"]), "the sheet is white paper with ink text and no border or shadow", paper);
+    const fills = await evaluate(`(() => { const r = document.querySelector(".mms-root").getBoundingClientRect(); return [r.width, r.height, document.documentElement.scrollWidth, document.documentElement.scrollHeight]; })()`);
+    check(js(fills) === js([WIDTH, HEIGHT, WIDTH, HEIGHT]), "the sheet fills its container and does not make the host page scroll", fills);
+  }
+
+  await setText("");
+  {
+    const before = await state();
+    await send("Input.insertText", { text: "あいう" });
+    const typed = await state();
+    check(typed.text === "あいう" && typed.head === 3, "Input.insertText changes handle.text() and leaves the caret after the text", typed);
+    check(near(typed.caret.x - before.caret.x, 3 * EM, 1.5) && near(typed.caret.y, before.caret.y), "the caret element moves three em along the line after three characters", [before.caret, typed.caret]);
+    check(near(typed.sink.x, typed.caret.x) && near(typed.sink.y, typed.caret.y), "the hidden textarea follows the caret, so an IME window opens beside it", [typed.sink, typed.caret]);
+    await typeCharacter("a");
+    await typeCharacter("b");
+    await pressEnter();
+    const keyed = await state();
+    check(keyed.text === "あいうab\n" && keyed.head === 6, "Input.dispatchKeyEvent types characters and Enter into handle.text()", keyed);
+    check(near(keyed.caret.y - typed.caret.y, PITCH) && near(keyed.caret.x, before.caret.x), "after Enter the caret is at the start of the next line", keyed.caret);
+    await press("Backspace");
+    await press("Backspace");
+    const erased = await state();
+    check(erased.text === "あいうa" && erased.head === 4, "Backspace joins the line and then removes a character", erased);
+  }
+
+  await setText(`${"あ".repeat(100)}\n${"い".repeat(10)}`);
+  {
+    await select(0);
+    const start = await state();
+    await press("ArrowDown");
+    const down = await state();
+    check(down.head === LINE, "lrTb ArrowDown moves one visual line inside a wrapped paragraph, not one paragraph", down.head);
+    check(near(down.caret.y - start.caret.y, PITCH) && near(down.caret.x, start.caret.x), "the caret element moves down one line pitch and keeps its column", [start.caret, down.caret]);
+    await press("ArrowRight");
+    check((await state()).head === LINE + 1, "lrTb ArrowRight moves one character", (await state()).head);
+    await press("ArrowRight", "shift");
+    await press("ArrowRight", "shift");
+    await press("ArrowDown", "shift");
+    const extended = await state();
+    check(extended.anchor === LINE + 1 && extended.head === 2 * LINE + 3, "Shift+arrows extend the selection from a fixed anchor", extended);
+    check(extended.selectionRects === 2 && extended.look === "hidden", "the selection is painted as one rect per visual line and the caret hides", extended);
+    await press("ArrowLeft");
+    const collapsed = await state();
+    check(collapsed.anchor === LINE + 1 && collapsed.head === LINE + 1 && collapsed.selectionRects === 0, "a plain ArrowLeft with a selection collapses to its start", collapsed);
+    await press("e", "ctrl");
+    const lineEnd = await state();
+    check(lineEnd.head === 2 * LINE && near(lineEnd.caret.y, down.caret.y) && near(lineEnd.caret.x, TEXT_LEFT + LINE * EM, 1.5), "Ctrl+E lands on the end of the visual line, drawn at the line's right end and not on the next line", lineEnd);
+    await press("a", "ctrl");
+    const lineStart = await state();
+    check(lineStart.head === LINE && near(lineStart.caret.y, down.caret.y) && near(lineStart.caret.x, TEXT_LEFT), "Ctrl+A lands on the start of the visual line, not the paragraph", lineStart);
+    await press("ArrowUp");
+    check((await state()).head === 0, "lrTb ArrowUp moves back one visual line", (await state()).head);
+    await press("a", "meta");
+    const all = await state();
+    check(all.anchor === 0 && all.head === 111, "Cmd+A selects the whole text on macOS", all);
+  }
+
+  await appear({ direction: "tbRl" });
+  {
+    const COLUMN = 30;
+    await select(0);
+    const start = await state();
+    check(start.direction === "tbRl" && start.caret.w > start.caret.h, "in vertical writing the caret is a horizontal bar", start.caret);
+    check(near(start.caret.x + start.caret.w, WIDTH - 2 * EM) && near(start.caret.y, (HEIGHT - COLUMN * EM) / 2), "the first column is at the right edge and a 30 em column is centred down the window", start.caret);
+    await press("ArrowDown");
+    const down = await state();
+    check(down.head === 1 && near(down.caret.y - start.caret.y, EM, 1.5) && near(down.caret.x, start.caret.x), "tbRl ArrowDown moves one character down the column", down);
+    await press("ArrowLeft");
+    const left = await state();
+    check(left.head === COLUMN + 1, "tbRl ArrowLeft moves to the next column at the same height", left.head);
+    check(near(start.caret.x - left.caret.x, PITCH) && near(left.caret.y, down.caret.y), "the caret element moves one column pitch to the left", [down.caret, left.caret]);
+    await press("ArrowRight");
+    check((await state()).head === 1, "tbRl ArrowRight moves back to the previous column", (await state()).head);
+    await press("ArrowDown", "shift");
+    await press("ArrowLeft", "shift");
+    const extended = await state();
+    check(extended.anchor === 1 && extended.head === COLUMN + 2 && extended.selectionRects === 2, "tbRl Shift+arrows select across columns, one rect per column", extended);
+    await press("ArrowUp");
+    check((await state()).head === 1, "a plain ArrowUp with a selection collapses to its start in tbRl", (await state()).head);
+    await press("e", "ctrl");
+    const bottom = await state();
+    check(bottom.head === COLUMN && near(bottom.caret.x, start.caret.x) && near(bottom.caret.y - start.caret.y, COLUMN * EM, 1.5), "Ctrl+E lands on the bottom of the column, drawn in that column", bottom);
+    await press("a", "ctrl");
+    const top = await state();
+    check(top.head === 0 && near(top.caret.y, start.caret.y), "Ctrl+A lands on the top of the column", top);
+    check(top.scrollLeft === 0, "a vertical document starts at scrollLeft 0, showing its right edge", top.scrollLeft);
+  }
+  await appear({});
+
+  await setText("");
+  {
+    for (const character of "abc") await typeCharacter(character);
+    await pressEnter();
+    await send("Input.insertText", { text: "かき" });
+    const written = await state();
+    check(written.text === "abc\nかき", "typing, Enter and inserted text build the document", written.text);
+    await press("z", "meta");
+    const one = await state();
+    check(one.text === "abc\n" && one.head === 4, "Cmd+Z undoes the last insertion and restores the caret", one);
+    await press("z", "meta");
+    const two = await state();
+    check(two.text === "abc" && two.head === 3, "the newline is its own undo entry", two);
+    await press("z", "meta");
+    const three = await state();
+    check(three.text === "" && !three.info.canUndo && three.info.canRedo, "three characters typed in a row undo as one entry", three);
+    await press("z", "meta", "shift");
+    await press("z", "meta", "shift");
+    await press("z", "meta", "shift");
+    const redone = await state();
+    check(redone.text === "abc\nかき" && redone.head === 6 && !redone.info.canRedo, "Cmd+Shift+Z redoes every entry and restores text and caret", redone);
+
+    await select(0, 3);
+    await typeCharacter("X");
+    check((await state()).text === "X\nかき", "typing over a selection replaces it", (await state()).text);
+    await press("z", "meta");
+    const restored = await state();
+    check(restored.text === "abc\nかき" && restored.anchor === 0 && restored.head === 3, "undo restores the replaced text and the selection that was replaced", restored);
+
+    const native = await evaluate(`(() => {
+      const event = new InputEvent("beforeinput", { inputType: "historyUndo", bubbles: true, cancelable: true });
+      document.querySelector(".mms-sink").dispatchEvent(event);
+      return event.defaultPrevented;
+    })()`);
+    check(native === true && (await state()).text === "abc\n", "a beforeinput historyUndo is cancelled and answered by the core's own undo", [native, (await state()).text]);
+    check(await evaluate("sheet.redo()") === true && (await state()).text === "abc\nかき", "handle.redo() redoes it", (await state()).text);
+  }
+
+  await setText("前後");
+  {
+    await select(1);
+    const before = await state();
+    await send("Input.imeSetComposition", { text: "にほ", selectionStart: 2, selectionEnd: 2 });
+    await send("Input.imeSetComposition", { text: "にほんご", selectionStart: 4, selectionEnd: 4 });
+    const composing = await state();
+    check(composing.text === "前にほんご後" && composing.info.composing, "a composition shows its text in the typeset sheet and info() reports composing", composing);
+    check(composing.underlines === 1, "the composing span is underlined", composing.underlines);
+    const underline = await evaluate(`(() => { const r = document.querySelector(".mms-composition").getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; })()`);
+    check(near(underline.x, before.caret.x, 1.5) && near(underline.w, 4 * EM, 2) && underline.y > before.caret.y + EM - 1, "the underline spans the four composing characters under their line", underline);
+    check(near(composing.sink.x, before.sink.x) && near(composing.sink.y, before.sink.y), "the hidden textarea is not moved while composing", [before.sink, composing.sink]);
+    check((await evaluate("sheet.edit(sheetApi.range(0, 1), 'x')")) === false && (await state()).text === "前にほんご後", "edit() returns false and changes nothing while composing", (await state()).text);
+    check((await evaluate("sheet.undo()")) === false, "undo() returns false while composing");
+    await appear({ direction: "tbRl" });
+    check((await state()).direction === "lrTb", "setAppearance waits while a composition is in progress", (await state()).direction);
+    await evaluate(`window.duringComposition = []; document.querySelector(".mms-sink").addEventListener("keydown", (event) => queueMicrotask(() => window.duringComposition.push(event.defaultPrevented)), { once: true });`);
+    await press("ArrowLeft");
+    const leftToIme = await evaluate("window.duringComposition");
+    check(js(leftToIme) === "[false]" && (await state()).info.composing, "an arrow key during a composition is not handled by the core and the composition goes on", leftToIme);
+
+    await send("Input.insertText", { text: "日本語" });
+    await sleep(50);
+    await frames();
+    const committed = await state();
+    check(committed.text === "前日本語後" && !committed.info.composing && committed.underlines === 0, "committing replaces the composing text, without a newline, and clears the underline", committed);
+    check(committed.direction === "tbRl", "the appearance requested during the composition is applied when it ends", committed.direction);
+    await appear({});
+    await press("z", "meta");
+    const undone = await state();
+    check(undone.text === "前後" && undone.head === 1 && !undone.info.canUndo, "the whole composition is one undo entry", undone);
+  }
+
+  await setText("あいう");
+  {
+    await select(1);
+    const prevented = await paste("x\r\ny");
+    const pasted = await state();
+    check(prevented === true && pasted.text === "あx\nyいう" && pasted.head === 4, "a paste event's text lands at the caret with CRLF as LF, and the caret follows it", pasted);
+    await select(0, 2);
+    await paste("Z");
+    check((await state()).text === "Z\nyいう", "a paste replaces the selection", (await state()).text);
+    await press("z", "meta");
+    await press("z", "meta");
+    const undone = await state();
+    check(undone.text === "あいう" && undone.head === 1, "each paste is one undo entry", undone);
+  }
+
+  await setText("今日は晴れ。hello world\n二行目のテキスト");
+  {
+    const SINK_EVENTS = `window.seen = []; for (const type of ["mousedown", "contextmenu"]) window.addEventListener(type, (event) => queueMicrotask(() => window.seen.push([type, event.defaultPrevented])));`;
+    await evaluate(SINK_EVENTS);
+    const one = await pointOf(1);
+    const three = await pointOf(3);
+    const seven = await pointOf(7);
+    const inHello = await pointOf(8);
+    await select(0);
+    await click(three);
+    const clicked = await state();
+    check(clicked.anchor === 3 && clicked.head === 3 && clicked.focusOnSink, "a click places the caret at the nearest character edge and keeps focus in the sheet", clicked);
+
+    await sleep(600);
+    await mouse("mousePressed", three);
+    await mouse("mouseMoved", seven, { buttons: 1 });
+    await mouse("mouseReleased", seven);
+    const dragged = await state();
+    check(dragged.anchor === 3 && dragged.head === 7 && dragged.selectionRects === 1, "a drag selects from the press to the pointer", dragged);
+
+    await click(one, { modifiers: MODIFIER.shift });
+    const shifted = await state();
+    check(shifted.anchor === 3 && shifted.head === 1, "Shift+click extends the selection from its anchor", shifted);
+
+    await sleep(600);
+    await select(0);
+    await click(inHello);
+    await click(inHello, { clickCount: 2 });
+    const word = await state();
+    check(word.anchor === 6 && word.head === 11, "a double click selects the word under the pointer", word);
+    await click(inHello, { clickCount: 3 });
+    const paragraph = await state();
+    check(paragraph.anchor === 0 && paragraph.head === 17, "a triple click selects the paragraph", paragraph);
+
+    await sleep(600);
+    await select(2);
+    await evaluate("window.seen = []");
+    await mouse("mousePressed", seven, { button: "right" });
+    await mouse("mouseReleased", seven, { button: "right" });
+    await evaluate(`document.querySelector(".mms-scroller").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: ${seven.x}, clientY: ${seven.y} }))`);
+    await mouse("mousePressed", seven, { modifiers: MODIFIER.ctrl });
+    await mouse("mouseReleased", seven, { modifiers: MODIFIER.ctrl });
+    await frames();
+    const seen = await evaluate("window.seen");
+    const untouched = await state();
+    check(seen.length >= 3 && seen.every(([, prevented]) => prevented === false), "a right click, a contextmenu event and a Ctrl+click reach the host page uncancelled", seen);
+    check(untouched.anchor === 2 && untouched.head === 2, "none of them starts a selection", untouched);
+    await evaluate("sheet.focus()");
+  }
+
+  {
+    const text = "一二三四五六七八九十";
+    await setText(text);
+    for (const character of "xy") await typeCharacter(character);
+    await select(2, 5);
+    await frames(3);
+    await evaluate("window.sheetChanges.length = 0");
+    const steps = [
+      ["vertical writing", { direction: "tbRl" }],
+      ["centred lines", { direction: "tbRl", align: "center" }],
+      ["full-width punctuation and no kinsoku", { punctuation: "full", kinsoku: false }],
+      ["another size, gap and uncapped line", { size: 24, lineGap: 0.5, maxInlineEm: null }],
+      ["the defaults again", {}],
+    ];
+    for (const [name, overrides] of steps) {
+      await appear(overrides);
+      const after = await state();
+      check(after.text === `xy${text}` && after.anchor === 2 && after.head === 5 && after.info.canUndo, `setAppearance to ${name} keeps text, selection and history`, after);
+    }
+    await frames();
+    const changes = await evaluate("window.sheetChanges");
+    check(changes.length > 0 && changes.every((change) => change.appearance && !change.text), "onChange reports appearance changes and no text change", changes);
+    await press("z", "meta");
+    check((await state()).text === text, "the history from before the appearance changes still undoes", (await state()).text);
+
+    await evaluate("window.sheetChanges.length = 0");
+    await evaluate(`sheet.edit(sheetApi.range(0, 1), "A"); sheet.edit(sheetApi.range(1, 2), "B"); sheet.select(sheetApi.range(4, 4));`);
+    await frames(3);
+    const batched = await evaluate("window.sheetChanges");
+    check(batched.length === 1 && batched[0].text && batched[0].selection, "three changes in one task reach onChange as one call", batched);
+    check((await state()).text === "AB三四五六七八九十", "edit() replaces a range", (await state()).text);
+    await evaluate("sheet.undo(); sheet.undo()");
+    check((await state()).text === text, "each edit() is one undo entry", (await state()).text);
+  }
+
+  {
+    const paragraphCount = 400;
+    const text = Array.from({ length: paragraphCount }, (_, i) => `${i}`.padStart(3, "0") + "あ".repeat(47)).join("\n");
+    const elapsed = await evaluate(`(() => { const t = performance.now(); sheet.setText(${js(text)}); return performance.now() - t; })()`);
+    const top = await state();
+    console.log(`note  setText of ${text.length} characters took ${elapsed.toFixed(0)} ms in headless Chrome`);
+    check(text.length >= 20000 && top.paragraphs > 0 && top.paragraphs < paragraphCount / 4, `a ${text.length}-character document mounts ${top.paragraphs} paragraph elements for its ${paragraphCount} paragraphs`, top.paragraphs);
+    await select(text.length);
+    await frames();
+    const end = await state();
+    check(end.scrollTop > 10000 && end.caret.y > 0 && end.caret.y + end.caret.h <= HEIGHT, "moving the caret to the end scrolls it into view", end);
+    check(end.paragraphs > 0 && end.paragraphs < paragraphCount / 4, "after the scroll only the paragraphs near the view have elements", end.paragraphs);
+    const lastShown = await evaluate(`[...document.querySelectorAll(".mms-para text")].some((node) => node.textContent.includes("399"))`);
+    check(lastShown, "the last paragraph is drawn where the caret went");
+
+    await evaluate(`document.querySelector(".mms-scroller").scrollTop = 5000`);
+    await frames();
+    await evaluate(`window.token = sheet.suspend(); document.getElementById("elsewhere").focus(); document.querySelector(".mms-scroller").scrollTop = 0;`);
+    await frames();
+    const away = await state();
+    check(!away.focusOnSink && away.look === "steady" && away.scrollTop === 0, "while suspended another element has focus and the caret stops blinking", away);
+    await evaluate("window.token.resume()");
+    const back = await state();
+    check(back.focusOnSink && back.look === "blinking" && back.head === text.length && back.scrollTop === 5000, "resume() focuses the sheet and restores the captured selection and scroll", back);
+    check((await evaluate("[window.token.start, window.token.end]")).join() === `${text.length},${text.length}`, "the token carries the captured selection");
+
+    await evaluate(`window.token = sheet.suspend(); document.getElementById("elsewhere").focus(); sheet.select(sheetApi.range(60, 64));`);
+    await evaluate("window.token.resume()");
+    const newer = await state();
+    check(newer.focusOnSink && newer.anchor === 60 && newer.head === 64, "a selection made while suspended stands after resume()", newer);
+
+    await appear({ direction: "tbRl" });
+    await select(0);
+    await frames();
+    const right = await state();
+    await evaluate(`window.wheels = []; window.addEventListener("wheel", (event) => window.wheels.push(event.deltaY), { passive: true });`);
+    await mouse("mouseWheel", { x: 400, y: 300 }, { deltaX: 0, deltaY: 300 });
+    await frames();
+    const wheeled = await state();
+    const [wheelDelta] = await evaluate("window.wheels");
+    console.log(`note  under direction: rtl scrollLeft went from ${right.scrollLeft} to ${wheeled.scrollLeft} for a wheel event of deltaY ${wheelDelta}`);
+    check(right.scrollLeft === 0 && wheelDelta > 0 && wheeled.scrollLeft === -wheelDelta && wheeled.scrollTop === 0, "in vertical writing a vertical wheel scrolls the columns horizontally, toward the left, by the wheel's distance", [right.scrollLeft, wheeled.scrollLeft, wheelDelta]);
+    check(wheeled.paragraphs > 0 && wheeled.paragraphs < paragraphCount / 4, "vertical writing also mounts only the columns near the view", wheeled.paragraphs);
+    await appear({});
+  }
+
+  {
+    const hostile = `<script>window.pwned = 1</script><img src=x onerror="window.pwned = 2">"'&amp;</text></svg><b>bold</b>`;
+    const family = `x"><script>window.pwned = 3</script><i a='`;
+    await setText(hostile);
+    await evaluate(`sheet.setAppearance({ ...sheetApi.DEFAULT_APPEARANCE, type: { japanese: ${js(family)}, latin: { kind: "family", family: ${js(family)} } } })`);
+    await frames();
+    const audit = await evaluate(`(() => {
+      const root = document.querySelector(".mms-root");
+      const tags = [...new Set([...root.querySelectorAll(".mms-para *")].map((node) => node.tagName.toLowerCase()))].sort();
+      const handlers = [...root.querySelectorAll("*")].flatMap((node) => [...node.attributes].map((a) => a.name)).filter((name) => name.startsWith("on"));
+      return { tags, handlers, pwned: window.pwned ?? null, scripts: document.querySelectorAll("script").length, shown: root.querySelector(".mms-para").textContent, text: sheet.text() };
+    })()`);
+    check(js(audit.tags) === js(["svg", "text", "tspan"]) && audit.handlers.length === 0, "hostile text and font family names produce only the engine's svg, text and tspan elements", audit);
+    check(audit.pwned === null && audit.scripts === 1, "no injected script ran or entered the page", audit);
+    check(audit.text === hostile && audit.shown === hostile, "the hostile text is kept and drawn as literal characters", audit.shown);
+    await appear({});
+  }
+
+  {
+    const sample =
+      "「吾輩は猫である。名前はまだ無い」と、彼は言った……。Hello, world を書くまで（ほぼ）3 分で、" +
+      "どこで生れたかとんと見当がつかぬ。何でも薄暗いじめじめした所でニャーニャー泣いていた事だけは記憶している。「それで？」「いや、それだけだ。」\n" +
+      "吾輩はここで始めて人間というものを見た。しかもあとで聞くとそれは書生という、人間中で一番獰悪な種族であったそうだ——。\n\n" +
+      "短い行。\nThe quick brown fox、すばやい茶色の狐。";
+    await setText(sample);
+    await select(sample.indexOf("Hello"), sample.indexOf("（ほぼ）"));
+    await shot("horizontal-justify");
+    await appear({ align: "center" });
+    await shot("horizontal-center");
+    await appear({ direction: "tbRl" });
+    await shot("vertical-justify");
+    await appear({ direction: "tbRl", align: "center" });
+    await shot("vertical-center");
+    await appear({});
+    await select(sample.indexOf("」と"));
+    await send("Input.imeSetComposition", { text: "へんかんちゅう", selectionStart: 7, selectionEnd: 7 });
+    await shot("horizontal-composing");
+    await send("Input.insertText", { text: "変換中" });
+    await sleep(50);
+  }
+
+  {
+    await evaluate("sheet.destroy(); sheet.destroy()");
+    const left = await evaluate(`[document.querySelectorAll("[class^='mms-']").length, document.querySelectorAll("style[data-memo-sheet]").length]`);
+    check(js(left) === js([0, 0]), "destroy() removes every element and the stylesheet, and a second call does nothing", left);
+  }
+
+  check(cdp.pageErrors.length === 0, "the page logged no error and threw no exception", cdp.pageErrors);
+} finally {
+  cdp.close();
+  await closeChrome();
+}
+
+console.log(`\n${passed} passed, ${failures.length} failed`);
+if (failures.length > 0) {
+  for (const failure of failures) console.log(`  failed: ${failure}`);
+  process.exit(1);
+}
