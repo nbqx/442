@@ -156,6 +156,8 @@ A second spike measures the details this rests on: which textarea style causes t
 
 **Line length, from the user.** `maxInlineEm` and `maxColumnEm` are `number | null`: a cap in characters (defaults 40 and 30), or null to fill the window. The menu has one 行の長さ branch that edits the field for the direction in use, with steps from 20 to 50 characters, 窓に合わせる, and a number from 10 to 100. Text shorter than the window is centred across it.
 
+**Menu typeface, decided with the user.** The menus, the settings panel and the lists are set in the editor's current Japanese typeface, with the same fallback chain, and follow it live. This replaces "regular-weight Gothic" in the look described below.
+
 **Japanese-Latin spacing, vertical Latin position and panel order, decided after the user's review.**
 
 - 和欧間. JLREQ (日本語組版処理の要件) sets a quarter-em space (四分アキ) between kana or kanji and an adjacent Western letter or European numeral, allows it to shrink to an eighth (八分アキ) during line adjustment, and notes that some systems keep it fixed. stone has no such spacing. The core adds it: a setting 和欧間 with なし, 八分 and 四分, default 四分, fixed (not used for justification). No space next to Japanese punctuation or brackets, next to a space the user typed, or at the start or end of a line.
