@@ -1,4 +1,5 @@
 import type { Appearance } from "./appearance";
+import type { LatinSource } from "./latin";
 import { mountSheet } from "./editor";
 import type { EditorSelection, Offset, TextRange } from "./text";
 
@@ -35,6 +36,8 @@ export interface SheetInfo {
   readonly charsPerLine: number;
   /** Which chosen value the window forced down. */
   readonly reduced: { readonly size: boolean; readonly chars: boolean };
+  /** The Latin face as laid out: null family is the Japanese typeface's own Latin. scale is stone's fonts.latin.scale. */
+  readonly latin: { readonly family: string | null; readonly scale: number; readonly source: LatinSource };
 }
 
 export interface ViewportRect {

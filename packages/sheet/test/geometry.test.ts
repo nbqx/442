@@ -4,7 +4,7 @@ import type { DocLayout } from "../src/layout-store";
 import { offset, range, stamp, type Affinity, type EditorSelection, type MotionMemory } from "../src/text";
 import type { Direction } from "@non-standardworld/stone-engine.js";
 import type { Appearance } from "../src/appearance";
-import { DIRECTIONS, place as placeWith } from "./fixtures";
+import { DIRECTIONS, LATIN_SCALES, place as placeWith } from "./fixtures";
 
 /*
  * 10 px em, 15 px line pitch, 12 em per line. Full-width text without punctuation fills
@@ -311,6 +311,41 @@ describe.each(PUNCTUATION_AND_KINSOKU)("geometry with %s", (_name, overrides) =>
       const doc = place(THREE_LINES, direction);
       expect(move(doc, caretAt(11), NO_MEMORY, { kind: "charNext" })).toEqual({ head: 12, affinity: "downstream", goalInline: null });
       expect(move(doc, caretAt(13), NO_MEMORY, { kind: "charPrev" })).toEqual({ head: 12, affinity: "downstream", goalInline: null });
+    });
+  });
+});
+
+describe.each(DIRECTIONS)("Latin set at a scale other than 1, %s", (direction) => {
+  describe.each(LATIN_SCALES)("%s", (_name, overrides, latin) => {
+    const text = "あab cdい";
+    const doc = placeWith(text, direction, { align: "start", ...overrides }, latin);
+    const runs = doc.paragraphs[0]?.layout.ctx.runs ?? [];
+    const along = (frame: { x: number; y: number; width: number; height: number }): { start: number; size: number } =>
+      direction === "lrTb" ? { start: frame.x, size: frame.width } : { start: frame.y, size: frame.height };
+
+    test("the Latin advances follow the scale while the Japanese stay one em", () => {
+      const size = (i: number): number => along(runs[i]?.frame ?? { x: 0, y: 0, width: 0, height: 0 }).size;
+      expect(size(0)).toBe(10);
+      expect(size(6)).toBe(10);
+      expect(size(1)).toBeCloseTo(10 * 0.55 * doc.resolved.latin.scale, 6);
+    });
+
+    test("the caret before each character sits where that glyph is drawn", () => {
+      runs.forEach((run, i) => {
+        expect(caretRect(doc, offset(i), "downstream").inline).toBeCloseTo(along(run.frame).start, 6);
+      });
+    });
+
+    test("a point inside a glyph's first half hits the offset before it", () => {
+      runs.forEach((run, i) => {
+        const { start, size } = along(run.frame);
+        expect(hitTest(doc, { inline: start + size * 0.25, block: 3 }).offset).toBe(i);
+      });
+    });
+
+    test("line boxes keep the line pitch", () => {
+      const mixed = placeWith("abc\n漢字\nxyz", direction, overrides, latin);
+      expect([0, 4, 7].map((at) => caretRect(mixed, offset(at), "downstream").block)).toEqual([0, 15, 30]);
     });
   });
 });

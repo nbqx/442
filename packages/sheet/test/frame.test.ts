@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { blocksIn, caretInViewport, caretOnSurface, frameOf, paragraphOrigin, pointInDocument, rectOnSurface } from "../src/frame";
 import { caretRect, hitTest } from "../src/geometry";
 import { LayoutStore } from "../src/layout-store";
+import { OWN_LATIN } from "../src/latin";
 import { resolveLayout } from "../src/resolve-layout";
 import { offset } from "../src/text";
 import { appearance, real } from "./fixtures";
@@ -12,7 +13,7 @@ const TWO_LINES = `${"あ".repeat(20)}${"い".repeat(5)}`;
 
 function placed(direction: "lrTb" | "tbRl", text: string) {
   const cap = direction === "lrTb" ? { maxInlineEm: 20 } : { maxColumnEm: 20 };
-  const resolved = resolveLayout(appearance(direction, { ...cap, align: "start" }), VIEWPORT, 0);
+  const resolved = resolveLayout(appearance(direction, { ...cap, align: "start" }), VIEWPORT, 0, OWN_LATIN);
   const doc = new LayoutStore(real).place(text, resolved);
   return { doc, frame: frameOf(doc, VIEWPORT) };
 }
@@ -45,7 +46,7 @@ describe("lrTb", () => {
 
   test("a window narrower than the cap keeps the margin", () => {
     const narrow = { width: 150, height: 400 };
-    const narrowDoc = new LayoutStore(real).place("あ", resolveLayout(appearance("lrTb"), narrow, 0));
+    const narrowDoc = new LayoutStore(real).place("あ", resolveLayout(appearance("lrTb"), narrow, 0, OWN_LATIN));
     expect(frameOf(narrowDoc, narrow).dx).toBe(20);
   });
 

@@ -4,6 +4,7 @@ import {
   DEFAULT_TYPE,
   DIRECTIONS,
   FONT_CLASSES,
+  LATIN_SIZINGS,
   PUNCTUATIONS,
   isValidFamilyName,
   sameAppearance,
@@ -48,7 +49,7 @@ function parseType(v: unknown): TypeChoice {
   return {
     japanese: v["japanese"] === null ? null : (parseFamily(v["japanese"]) ?? DEFAULT_TYPE.japanese),
     fallback: FONT_CLASSES.find((x) => x === v["fallback"]) ?? DEFAULT_TYPE.fallback,
-    latin: family === null ? { kind: "followJapanese" } : { kind: "family", family },
+    latin: family === null ? { kind: "auto" } : { kind: "family", family },
   };
 }
 
@@ -71,6 +72,7 @@ export function parseSettings(raw: unknown): Settings {
       maxInlineEm: parseMeasure(a["maxInlineEm"], d.maxInlineEm ?? 40),
       maxColumnEm: parseMeasure(a["maxColumnEm"], d.maxColumnEm ?? 30),
       preferLineLength: typeof a["preferLineLength"] === "boolean" ? a["preferLineLength"] : d.preferLineLength,
+      latinSizing: LATIN_SIZINGS.find((x) => x === a["latinSizing"]) ?? d.latinSizing,
     },
   };
 }

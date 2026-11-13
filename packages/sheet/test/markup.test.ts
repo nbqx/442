@@ -3,6 +3,7 @@ import { describe, expect, test } from "vitest";
 import { DEFAULT_APPEARANCE, type Appearance } from "../src/appearance";
 import { layoutParagraph } from "../src/layout-store";
 import { paragraphMarkup } from "../src/paint";
+import { OWN_LATIN } from "../src/latin";
 import { resolveLayout } from "../src/resolve-layout";
 import { DIRECTIONS, real } from "./fixtures";
 
@@ -16,7 +17,7 @@ function parsed(direction: Appearance["direction"]): Document {
     direction,
     type: { japanese: HOSTILE_FAMILY, fallback: "serif", latin: { kind: "family", family: HOSTILE_FAMILY } },
   };
-  const layout = layoutParagraph(HOSTILE_TEXT, resolveLayout(appearance, { width: 800, height: 800 }, 0), real);
+  const layout = layoutParagraph(HOSTILE_TEXT, resolveLayout(appearance, { width: 800, height: 800 }, 0, OWN_LATIN), real);
   return new JSDOM(`<!doctype html><body><div id="host">${paragraphMarkup(layout)}</div></body>`).window.document;
 }
 

@@ -17,7 +17,9 @@ import { actionForKey, type KeyAction, type Platform } from "./keys";
 import { LayoutStore, isFresh, paragraphsIn, posOfOffset, type DocLayout } from "./layout-store";
 import { createPainter, type CaretLook } from "./paint";
 import { attachPointer } from "./pointer";
-import { resolveLayout } from "./resolve-layout";
+import { canvasFaceProbe } from "./canvas-probe";
+import { latinPairs } from "./latin";
+import { resolveLayout, type ResolvedLayout } from "./resolve-layout";
 import { createSink } from "./sink";
 import { acquireStyle } from "./style";
 import {
@@ -85,6 +87,12 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
   const { defaultView } = container.ownerDocument;
   if (defaultView === null) throw new Error("@memo/sheet: mount() needs a container in a document that has a window.");
   const view: Window = defaultView;
+  const probe = canvasFaceProbe(container.ownerDocument);
+  if (probe === null) throw new Error("@memo/sheet: mount() pairs Latin type by drawing it on a 2D canvas, and this environment has none.");
+  const pairs = latinPairs(probe);
+  /** Pairing measures only for a type or font epoch it has not seen, so typing and dragging a number hit its cache. */
+  const resolve = (a: Appearance, viewport: Viewport, fontEpoch: number): ResolvedLayout =>
+    resolveLayout(a, viewport, fontEpoch, pairs.get(a.type, fontEpoch));
 
   const lifetime = new AbortController();
   const { signal } = lifetime;
@@ -108,7 +116,7 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
     appearance: { applied: options.appearance, requested: options.appearance },
     viewport: firstViewport,
     fontEpoch: 0,
-    doc: store.place(firstSnapshot.text, resolveLayout(options.appearance, firstViewport, 0)),
+    doc: store.place(firstSnapshot.text, resolve(options.appearance, firstViewport, 0)),
     highlights: { ranges: [], current: null },
     suspended: null,
     pending: null,
@@ -182,7 +190,7 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
    * A new key for the same text. Only the paragraphs in the window and the caret's are laid out
    * now. The window stays on the paragraph it showed, and the rest follow in refine().
    */
-  function placeAroundView(text: string, resolved: ReturnType<typeof resolveLayout>): { doc: DocLayout; shift: number } {
+  function placeAroundView(text: string, resolved: ResolvedLayout): { doc: DocLayout; shift: number } {
     const before = state.doc;
     if (before.resolved.key.direction !== resolved.key.direction) return { doc: store.place(text, resolved), shift: 0 };
     const oldFrame = frame();
@@ -238,7 +246,7 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
 
   /** Makes the layout and the screen match a sink reading. It records nothing. */
   function commit(now: Snapshot): void {
-    const resolved = resolveLayout(state.appearance.applied, state.viewport, state.fontEpoch);
+    const resolved = resolve(state.appearance.applied, state.viewport, state.fontEpoch);
     const textChanged = now.text !== state.snapshot.text;
     const selectionChanged = !sameSelection(now.selection, state.snapshot.selection);
     const layoutChanged = resolved.hash !== state.doc.resolved.hash;
@@ -576,6 +584,7 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
         effectiveSize: state.doc.resolved.em,
         charsPerLine: state.doc.resolved.chars,
         reduced: state.doc.resolved.reduced,
+        latin: { family: state.doc.resolved.latin.pairing.family, scale: state.doc.resolved.latin.scale, source: state.doc.resolved.latin.pairing.source },
       };
     },
 

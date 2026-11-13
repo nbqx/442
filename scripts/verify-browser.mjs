@@ -315,7 +315,7 @@ try {
     check(await focusOnSink(), "the sheet has focus on load");
     check((await caretLook()) === "blinking", "the caret blinks on the blank sheet");
     const type = (await appearance()).type;
-    check(js(type) === js({ japanese: "Hiragino Mincho ProN", fallback: "serif", latin: { kind: "followJapanese" } }), "the default type passed to the core is Hiragino Mincho with the serif fallback class", type);
+    check(js(type) === js({ japanese: "Hiragino Mincho ProN", fallback: "serif", latin: { kind: "auto" } }), "the default type passed to the core is Hiragino Mincho with the serif fallback class", type);
     check((await appearance()).preferLineLength === false, "out of the box the chosen size wins over the line's characters");
     await shotWithCaretShown("blank");
   }

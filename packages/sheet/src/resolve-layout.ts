@@ -1,11 +1,12 @@
 import {
-  DEFAULT_FONTS,
   type Direction,
   type PunctuationMode,
   type StoneOptions,
   type TextAlign,
 } from "@non-standardworld/stone-engine.js";
-import { MIN_EFFECTIVE_SIZE, type Align, type Appearance, type FontClass, type Punctuation, type TypeChoice } from "./appearance";
+import { MIN_EFFECTIVE_SIZE, type Align, type Appearance, type Punctuation } from "./appearance";
+import { FALLBACK, chain } from "./families";
+import { latinScale, type LatinPairing } from "./latin";
 
 /** Blank band on each side of the line, in em of the effective size. */
 export const MARGIN_EM = 2;
@@ -38,6 +39,8 @@ export interface ResolvedLayout {
   readonly linePitch: number;
   /** The band resolveLayout kept free on each side of the line, in px. */
   readonly margin: number;
+  /** The Latin face and the scale stone sets it at. */
+  readonly latin: { readonly pairing: LatinPairing; readonly scale: number };
   /** Equal for two resolutions exactly when every field above is equal. */
   readonly hash: string;
 }
@@ -58,36 +61,23 @@ const PUNCTUATION_MODE: Readonly<Record<Punctuation, PunctuationMode>> = {
 /** Where a line with no character puts its caret, as a fraction of the line length. */
 const EMPTY_LINE_ANCHOR: Readonly<Record<Align, number>> = { justify: 0, start: 0, center: 0.5, end: 1 };
 
-function quoted(family: string): string {
-  return `"${family.replace(/["\\]/g, "\\$&")}"`;
-}
-
-/** Mincho faces that ship with Linux, Windows and Office, then the generic serif. */
-const MINCHO_CHAIN = '"Noto Serif CJK JP", "Noto Serif JP", "Yu Mincho", YuMincho, serif';
-
-const FALLBACK: Readonly<Record<FontClass, { readonly japanese: string; readonly latin: string }>> = {
-  "sans-serif": { japanese: DEFAULT_FONTS.japanese.family, latin: DEFAULT_FONTS.latin.family },
-  serif: { japanese: MINCHO_CHAIN, latin: MINCHO_CHAIN },
-};
-
-function chain(lead: string | null, fallback: string): string {
-  return lead === null ? fallback : `${quoted(lead)}, ${fallback}`;
-}
-
-function fontsOf(type: TypeChoice): NonNullable<StoneOptions["fonts"]> {
-  const fallback = FALLBACK[type.fallback];
-  const latinLead = type.latin.kind === "family" ? type.latin.family : type.japanese;
+function fontsOf(a: Appearance, latin: ResolvedLayout["latin"]): NonNullable<StoneOptions["fonts"]> {
+  const fallback = FALLBACK[a.type.fallback];
   return {
-    japanese: { family: chain(type.japanese, fallback.japanese) },
-    latin: { family: chain(latinLead, fallback.latin) },
+    japanese: { family: chain([a.type.japanese], fallback.japanese) },
+    latin: { family: chain([latin.pairing.family, a.type.japanese], fallback.latin), scale: latin.scale },
   };
 }
 
-/** The one derivation of stone's options. It trusts the Appearance: the app validates settings where they enter. */
+/**
+ * The one derivation of stone's options. It trusts the Appearance: the app validates settings where
+ * they enter. `latin` is the face the pairing found for a.type on this machine at fontEpoch.
+ */
 export function resolveLayout(
   a: Appearance,
   viewport: { readonly width: number; readonly height: number },
   fontEpoch: number,
+  latin: LatinPairing,
 ): ResolvedLayout {
   const extent = a.direction === "lrTb" ? viewport.width : viewport.height;
   const capEm = a.direction === "lrTb" ? a.maxInlineEm : a.maxColumnEm;
@@ -100,13 +90,14 @@ export function resolveLayout(
   const chars = Math.max(1, Math.floor(Math.min(availableEm, capEm ?? Infinity) + 1e-9));
   const lineHeightScale = a.linePitch;
   const lineLength = chars * em;
+  const resolvedLatin = { pairing: latin, scale: latinScale(latin, a.latinSizing) };
   const key: LayoutKey = {
     direction: a.direction,
     lineLength,
     options: {
       textAlign: TEXT_ALIGN[a.align],
       punctuationMode: PUNCTUATION_MODE[a.punctuation],
-      fonts: fontsOf(a.type),
+      fonts: fontsOf(a, resolvedLatin),
       direction: a.direction,
       fontSize: em,
       lineHeightScale,
@@ -117,5 +108,15 @@ export function resolveLayout(
   const linePitch = em * lineHeightScale;
   const emptyInline = emptyLineInline(a, lineLength);
   const reduced = { size: em < a.size, chars: capEm !== null && chars < capEm };
-  return { key, em, chars, reduced, emptyInline, linePitch, margin, hash: JSON.stringify([key, em, emptyInline, linePitch, margin, a.preferLineLength]) };
+  return {
+    key,
+    em,
+    chars,
+    reduced,
+    emptyInline,
+    linePitch,
+    margin,
+    latin: resolvedLatin,
+    hash: JSON.stringify([key, em, emptyInline, linePitch, margin, a.preferLineLength, resolvedLatin]),
+  };
 }
