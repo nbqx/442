@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { LayoutStore, offsetOfPos, posOfOffset } from "../src/layout-store";
+import { LayoutStore, isFresh, offsetOfPos, posOfOffset } from "../src/layout-store";
 import { offset } from "../src/text";
 import { appearance, DIRECTIONS, place, real, resolve } from "./fixtures";
 import { resolveLayout } from "../src/resolve-layout";
@@ -85,6 +85,42 @@ describe.each(DIRECTIONS)("the paragraph cache, %s", (direction) => {
 
     expect(after.paragraphs[0].layout).not.toBe(before.paragraphs[0].layout);
     expect(after.paragraphs[0].layout.ctx.adjustFontSize).toBe(12);
+  });
+
+  test("a new key lays out only the needed paragraphs and keeps the others as stand-ins", () => {
+    const store = new LayoutStore(real);
+    const text = "一段落\n二段落\n三段落";
+    const before = store.place(text, resolved);
+    const larger = resolveLayout({ ...appearance(direction), size: 12 }, { width: 160, height: 160 }, 0);
+    const partial = store.place(text, larger, (i) => i === 1);
+
+    expect(partial.stale).toBe(2);
+    expect(partial.paragraphs.map((p) => isFresh(partial, p))).toEqual([false, true, false]);
+    expect(partial.paragraphs[0].layout).toBe(before.paragraphs[0].layout);
+    expect(partial.paragraphs[1].layout.ctx.adjustFontSize).toBe(12);
+  });
+
+  test("refine replaces stand-ins until told to stop, and a full refine equals a full layout", () => {
+    const store = new LayoutStore(real);
+    const text = "一段落\n二段落\n三段落";
+    store.place(text, resolved);
+    const larger = resolveLayout({ ...appearance(direction), size: 12 }, { width: 160, height: 160 }, 0);
+    const partial = store.place(text, larger, () => false);
+    expect(partial.stale).toBe(3);
+
+    let budget = 1;
+    const once = store.refine(text, partial, () => budget-- <= 0);
+    expect(once.stale).toBe(2);
+    const done = store.refine(text, once, () => false);
+    expect(done.stale).toBe(0);
+    const full = new LayoutStore(real).place(text, larger);
+    expect(done.paragraphs.map((p) => [p.blockStart, p.layout.lineCount])).toEqual(full.paragraphs.map((p) => [p.blockStart, p.layout.lineCount]));
+    expect(done.blockTotal).toBe(full.blockTotal);
+  });
+
+  test("a paragraph with no earlier layout is laid out even when it is not needed", () => {
+    const doc = new LayoutStore(real).place("一\n二", resolved, () => false);
+    expect(doc.stale).toBe(0);
   });
 
   test("paragraphs stack along the block axis by their line counts", () => {

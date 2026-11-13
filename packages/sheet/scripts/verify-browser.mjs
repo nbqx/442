@@ -261,7 +261,18 @@ try {
     check(near(first.caret.x, TEXT_LEFT) && near(first.caret.y, 2 * EM), "a 40 em line is centred in a 900 px window and starts under a 2 em margin", first.caret);
     check(first.caret.w < first.caret.h, "the caret is a vertical bar in horizontal writing", first.caret);
     const paper = await evaluate(`(() => { const s = getComputedStyle(document.querySelector(".mms-root")); return [s.backgroundColor, s.color, s.borderTopWidth, s.boxShadow]; })()`);
-    check(js(paper) === js(["rgb(255, 255, 255)", "rgb(26, 26, 26)", "0px", "none"]), "the sheet is white paper with ink text and no border or shadow", paper);
+    check(js(paper) === js(["rgb(255, 255, 255)", "rgb(128, 128, 128)", "0px", "none"]), "the sheet is white paper with the default #808080 ink and no border or shadow", paper);
+    check(first.caret.w >= 1.5, "the caret is at least 1.5 px wide, so it stays easy to find at a pale ink", first.caret);
+    const inked = await evaluate(`(() => {
+      const root = document.querySelector(".mms-root");
+      root.parentElement.style.setProperty("--memo-ink", "#336699");
+      const read = () => [getComputedStyle(document.querySelector(".mms-svg")).fill, getComputedStyle(document.querySelector(".mms-caret")).backgroundColor];
+      const set = read();
+      root.parentElement.style.removeProperty("--memo-ink");
+      return { set, reset: read() };
+    })()`);
+    check(js(inked.set) === js(["rgb(51, 102, 153)", "rgb(51, 102, 153)"]), "a host that sets --memo-ink on the container recolours the glyphs and the caret", inked);
+    check(js(inked.reset) === js(["rgb(128, 128, 128)", "rgb(128, 128, 128)"]), "without the override the glyphs and caret are the default ink", inked);
     const fills = await evaluate(`(() => { const r = document.querySelector(".mms-root").getBoundingClientRect(); return [r.width, r.height, document.documentElement.scrollWidth, document.documentElement.scrollHeight]; })()`);
     check(js(fills) === js([WIDTH, HEIGHT, WIDTH, HEIGHT]), "the sheet fills its container and does not make the host page scroll", fills);
   }
@@ -612,6 +623,21 @@ try {
     await shot("horizontal-composing");
     await send("Input.insertText", { text: "変換中" });
     await sleep(50);
+  }
+
+  {
+    const long = Array.from({ length: 260 }, (_, k) => `第${k}段。${"吾輩は猫である。名前はまだ無い。".repeat(1 + (k % 5))}`).join("\n");
+    await setText(long);
+    await evaluate(`sheet.select({ start: ${Math.floor(long.length / 2)}, end: ${Math.floor(long.length / 2)} })`);
+    await appear({ size: 20.5 });
+    await sleep(800);
+    const refined = await evaluate(`[document.querySelector(".mms-surface").getBoundingClientRect().height, [...document.querySelectorAll(".mms-para")].length]`);
+    await setText(long);
+    await evaluate(`sheet.select({ start: ${Math.floor(long.length / 2)}, end: ${Math.floor(long.length / 2)} })`);
+    await frames();
+    const full = await evaluate(`document.querySelector(".mms-surface").getBoundingClientRect().height`);
+    check(refined[0] === full, "after a size change on a long document the background pass converges on the full layout's height", { refined, full });
+    await appear({});
   }
 
   {
