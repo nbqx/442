@@ -156,6 +156,8 @@ A second spike measures the details this rests on: which textarea style causes t
 
 **Line length, from the user.** `maxInlineEm` and `maxColumnEm` are `number | null`: a cap in characters (defaults 40 and 30), or null to fill the window. The menu has one 行の長さ branch that edits the field for the direction in use, with steps from 20 to 50 characters, 窓に合わせる, and a number from 10 to 100. Text shorter than the window is centred across it.
 
+**Full screen, from the user.** The app can fill the whole screen with nothing but the sheet. A row 全画面表示 sits in the context menu's last group, above 設定…, with ✓ while it is on, and the shortcut is Ctrl+Cmd+F on macOS and F11 elsewhere. The desktop app uses the window's native full screen. The browser build uses the Fullscreen API, where the browser's own Esc leaves full screen. It is one more member of the `Host` seam, and the app does not know which implementation it has.
+
 **Tate-chu-yoko digits, from the user's review.** The position along the column after the baseline change is accepted. The two digits look apart. Measured on the real page at 40 px with Palatino: the second digit starts exactly one advance after the first (20.1 px each, 40.2 px for the pair), with no spacing added by the app or the engine. The space is inside the glyphs: the face's figures are tabular, so the narrow `1` carries wide side bearings. The fix sets the pair by ink, not by advance: each digit's ink extent plus a small fixed gap, with the pair centred on the column.
 
 **Menu typeface, decided with the user.** The menus, the settings panel and the lists are set in the editor's current Japanese typeface, with the same fallback chain, and follow it live. This replaces "regular-weight Gothic" in the look described below.
