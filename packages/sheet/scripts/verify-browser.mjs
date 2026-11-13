@@ -284,7 +284,7 @@ try {
     const typed = await state();
     check(typed.text === "あいう" && typed.head === 3, "Input.insertText changes handle.text() and leaves the caret after the text", typed);
     check(near(typed.caret.x - before.caret.x, 3 * EM, 1.5) && near(typed.caret.y, before.caret.y), "the caret element moves three em along the line after three characters", [before.caret, typed.caret]);
-    check(near(typed.sink.x, typed.caret.x) && near(typed.sink.y, typed.caret.y), "the hidden textarea follows the caret, so an IME window opens beside it", [typed.sink, typed.caret]);
+    check(near(typed.sink.x, typed.caret.x) && near(typed.sink.y - typed.caret.y, 1.5 * PITCH - EM, 1.5), "the hidden textarea follows the caret, lower by one and a half line pitches less 1 em, so an IME window opens under the line with a blank between", [typed.sink, typed.caret]);
     const lrTbCaret = await caretRectMatches();
     check(lrTbCaret.ok, "caretRect() in lrTb is the drawn caret's box in viewport coordinates", lrTbCaret);
     await typeCharacter("a");

@@ -1,25 +1,34 @@
 import { describe, expect, it } from "vitest";
-import { IME_COLUMN_OFFSET, sinkPlace } from "../src/sink";
+import { IME_PITCH_OFFSET, sinkPlace } from "../src/sink";
 
+const EM = 18;
 const PITCH = 34.2;
 const WINDOW = { x: 300, y: 0, width: 900, height: 700 };
 
 describe("sinkPlace", () => {
-  it("puts the sink on the caret in horizontal writing", () => {
-    expect(sinkPlace({ x: 400, y: 120, width: 2, height: 18 }, "lrTb", PITCH, WINDOW)).toEqual({ x: 400, y: 120 });
+  it("puts the sink under the caret in horizontal writing, lower by the offset less the line's own em", () => {
+    const at = sinkPlace({ x: 400, y: 120, width: 2, height: EM }, "lrTb", PITCH, EM, WINDOW);
+    expect(at).toEqual({ x: 400, y: 120 + IME_PITCH_OFFSET * PITCH - EM });
   });
 
-  it("puts the sink IME_COLUMN_OFFSET column pitches to the right of the caret's column, at the caret's height, in vertical writing", () => {
-    const at = sinkPlace({ x: 800, y: 120, width: 18, height: 2 }, "tbRl", PITCH, WINDOW);
-    expect(at).toEqual({ x: 800 + IME_COLUMN_OFFSET * PITCH, y: 120 });
+  it("stops one line pitch short of the window's bottom edge in horizontal writing", () => {
+    expect(sinkPlace({ x: 400, y: 650, width: 2, height: EM }, "lrTb", PITCH, EM, WINDOW)).toEqual({ x: 400, y: 700 - PITCH });
+  });
+
+  it("never moves the sink above the caret when the caret itself is below the window", () => {
+    expect(sinkPlace({ x: 400, y: 760, width: 2, height: EM }, "lrTb", PITCH, EM, WINDOW)).toEqual({ x: 400, y: 760 });
+  });
+
+  it("puts the sink the offset in column pitches to the right of the caret's column, at the caret's height, in vertical writing", () => {
+    const at = sinkPlace({ x: 800, y: 120, width: EM, height: 2 }, "tbRl", PITCH, EM, WINDOW);
+    expect(at).toEqual({ x: 800 + IME_PITCH_OFFSET * PITCH, y: 120 });
   });
 
   it("stops one column pitch short of the window's right edge in the first column", () => {
-    const at = sinkPlace({ x: 1150, y: 120, width: 18, height: 2 }, "tbRl", PITCH, WINDOW);
-    expect(at).toEqual({ x: 1200 - PITCH, y: 120 });
+    expect(sinkPlace({ x: 1150, y: 120, width: EM, height: 2 }, "tbRl", PITCH, EM, WINDOW)).toEqual({ x: 1200 - PITCH, y: 120 });
   });
 
   it("never moves the sink to the left of the caret when the caret itself is right of the window", () => {
-    expect(sinkPlace({ x: 1250, y: 60, width: 18, height: 2 }, "tbRl", PITCH, WINDOW)).toEqual({ x: 1250, y: 60 });
+    expect(sinkPlace({ x: 1250, y: 60, width: EM, height: 2 }, "tbRl", PITCH, EM, WINDOW)).toEqual({ x: 1250, y: 60 });
   });
 });

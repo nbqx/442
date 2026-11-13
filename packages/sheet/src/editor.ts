@@ -157,7 +157,7 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
     // The IME anchors its candidate window to the sink, so it stays put until the composition is over.
     if (state.ime.phase === "idle") {
       const { key, em, linePitch } = state.doc.resolved;
-      sink.moveTo(sinkPlace(caret, key.direction, linePitch, visible), em);
+      sink.moveTo(sinkPlace(caret, key.direction, linePitch, em, visible), em);
     }
   }
 

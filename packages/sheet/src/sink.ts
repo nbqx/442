@@ -22,24 +22,32 @@ export interface Sink {
 }
 
 /**
- * How many columns before the caret's column, in reading order, the sink sits in vertical writing.
- * The OS opens the candidate window under the sink's box and lets it run to the right from the box's
- * left edge. From the caret, or from any column to its left, the window lies across the composing
- * string, which runs down the caret's column. From the column to the right it covers only text that
- * is already written. The user chose one and a half columns in the desktop app.
+ * How far from the caret the sink sits, in line pitches, so the candidate window opens clear of the
+ * composing string. The OS opens the window under the sink's box and lets it run to the right from
+ * the box's left edge. The user chose one and a half pitches in the desktop app.
  */
-export const IME_COLUMN_OFFSET = 1.5;
+export const IME_PITCH_OFFSET = 1.5;
 
 /**
- * Where the sink's box goes on the surface for a drawn caret. In lrTb it is the caret. In tbRl it is
- * IME_COLUMN_OFFSET columns to the right at the same height, and never right of the last column
- * pitch of `visible`, the part of the surface the window shows: a focused textarea outside the
- * window would make the browser scroll to it.
+ * Where the sink's box goes on the surface for a drawn caret.
+ *
+ * In tbRl it is IME_PITCH_OFFSET columns to the right at the caret's height. From the caret, or from
+ * any column to its left, the window would lie across the composing string, which runs down the
+ * caret's column. From the right it covers only text that is already written.
+ *
+ * In lrTb it is under the caret, lower by the same blank the vertical placement leaves between the
+ * column and the window, which is IME_PITCH_OFFSET pitches less the 1 em of the column itself.
+ *
+ * The box never leaves the last line pitch of `visible`, the part of the surface the window shows: a
+ * focused textarea outside the window would make the browser scroll to it.
  */
-export function sinkPlace(caret: Rect, direction: Direction, linePitch: number, visible: Rect): Point {
-  if (direction === "lrTb") return { x: caret.x, y: caret.y };
+export function sinkPlace(caret: Rect, direction: Direction, linePitch: number, em: number, visible: Rect): Point {
+  if (direction === "lrTb") {
+    const limit = Math.max(caret.y, visible.y + visible.height - linePitch);
+    return { x: caret.x, y: Math.min(caret.y + IME_PITCH_OFFSET * linePitch - em, limit) };
+  }
   const limit = Math.max(caret.x, visible.x + visible.width - linePitch);
-  return { x: Math.min(caret.x + IME_COLUMN_OFFSET * linePitch, limit), y: caret.y };
+  return { x: Math.min(caret.x + IME_PITCH_OFFSET * linePitch, limit), y: caret.y };
 }
 
 export function createSink(parent: HTMLElement, signal: AbortSignal): Sink {
