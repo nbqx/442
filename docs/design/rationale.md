@@ -150,6 +150,8 @@ A second spike measures the details this rests on: which textarea style causes t
 
 **Genkō paper is dropped, decided by the user after seeing the rendered sample.** The app has plain white paper only. Every genkō item in this document, in `requirements.md` (追加要求 2) and in `sketch.ts` is void: `Paper`, `GridMetrics`, `GridMeasurer`, `centerGlyphsInCells`, the grid layer, the 紙 command, and the genkō look decisions below. `Appearance` is `{ direction, type, size, lineGap, maxInlineEm, maxColumnEm }`. `SheetInfo` is `{ canUndo, canRedo, composing }`. The genkō code that already landed in the layout layer is deleted, not disabled.
 
+**Alignment, kinsoku and punctuation, from the user.** `Appearance` gains `align: "justify" | "start" | "center" | "end"`, default `"justify"`, for the whole document. Its final shape is `{ direction, type, size, lineGap, align, maxInlineEm, maxColumnEm }`. The menu has a 揃え branch with 両端揃え, 行頭揃え, 中央揃え and 行末揃え. Kinsoku stays on and punctuation uses stone's contextual squeezing on every path. Tests pin what the user sees: no line starts with 、。」） or a small kana or ー, no line ends with 「（, 「……」 and 「——」 stay together, and consecutive punctuation is squeezed. Caret and selection use the squeezed frames.
+
 **Look, decided with the user from a rendered sample.** These override the palette and grid descriptions above.
 
 - The sheet fills the window. No desk colour, no shadow, no border.
