@@ -1,8 +1,8 @@
 import { expect, test } from "vitest";
 import * as sheet from "../src/index";
 
-test("the entry file exports only the public values that exist so far", () => {
-  expect(Object.keys(sheet).sort()).toEqual(["DEFAULT_APPEARANCE", "GAP_STEPS", "SIZE_STEPS", "range"]);
+test("the entry file exports only the public values", () => {
+  expect(Object.keys(sheet).sort()).toEqual(["DEFAULT_APPEARANCE", "GAP_STEPS", "SIZE_STEPS", "mount", "range"]);
 });
 
 test("range orders its ends, so a TextRange never runs backwards", () => {

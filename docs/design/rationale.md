@@ -148,6 +148,17 @@ So:
 
 A second spike measures the details this rests on: which textarea style causes the per-newline cost, the cost of one keystroke at 1,000 to 300,000 characters, whether `historyUndo` can be cancelled, and what `setRangeText` does to the selection.
 
+**Look, decided with the user from a rendered sample.** These override the palette and grid descriptions above.
+
+- The sheet fills the window. No desk colour, no shadow, no border.
+- One colour scheme: pure white paper (`#ffffff`) and ink (`#1a1a1a`). No tones, no dark mode.
+- Default type is Mincho (the Hiragino Mincho chain, falling back to Noto Serif CJK JP and the system serif), 18 px, line gap 0.9 em on plain paper. Plain paper wraps at 40 characters at most.
+- Genkō rules are green (`#5b8c6b`), thin, and nothing else is offered. The default line gap on genkō paper is 0.5 em. Latin and digits use the same 0.82 glyph scale as Japanese on genkō paper. In vertical genkō a digit stands upright in its own cell (`allowsTateChuYoko: true`; with one token per grapheme two digits never pair).
+- The command surface is a context menu. Ctrl+click or a right click on the sheet opens it at the pointer, and Mod+K opens it next to the caret. It is the same drill-down list drawn from the one command tree: choosing a branch replaces the list in place, typing filters, Esc goes up one level and then closes. The browser's own context menu is suppressed on the sheet. The menu carries 切り取り, コピー and 貼り付け, since the native menu that had them is gone.
+- The menu is paper white with a hairline border, no icons, and the current row marked by an ink rule on its left.
+
+**The handle contract** is `packages/sheet/src/handle.ts`. It replaces the `SheetHandle` block in `sketch.ts`: `edit()` returns a boolean, `undo()`, `redo()`, `appearance()` are added, and `info()` reports `canUndo`, `canRedo` and `composing`.
+
 **Build order and output, from the user.** The web build comes first and must run as a standalone `index.html`. Tauri wraps that same build afterwards. So `pnpm build` produces `dist/index.html` with its script and styles inlined into the one file, and the file works when opened directly from disk (`file://`), where browsers refuse separate ES module files. No dev server is needed to use the app. Everything that needs Tauri sits behind `Host`, and the browser `Host` is the default, so the single file is complete without it. `src-tauri` sets `frontendDist` to `../dist` and adds nothing to the web code except the Tauri `Host`.
 
 **Defaults chosen without asking, each reversible.** Palette hotkey Mod+K. Ctrl+A and Ctrl+E go to the visual line or column. One Latin letter per cell on genkō paper, centred. Select-all on Linux is Ctrl+Shift+A and a palette row. Files are UTF-8 with a Shift_JIS read fallback.

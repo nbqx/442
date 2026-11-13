@@ -1,0 +1,66 @@
+import type { Appearance } from "./appearance";
+import type { EditorSelection, Offset, TextRange } from "./text";
+
+export interface MountOptions {
+  readonly text: string;
+  readonly appearance: Appearance;
+}
+
+/** What changed since the last notification. At most one call per animation frame. */
+export interface SheetChange {
+  readonly text: boolean;
+  readonly selection: boolean;
+  readonly appearance: boolean;
+}
+
+/**
+ * Captured when another element takes focus. resume() focuses the sheet again and re-applies the
+ * captured selection and scroll, unless the selection changed while suspended, in which case the
+ * newer selection stands.
+ */
+export interface SuspendToken {
+  readonly start: Offset;
+  readonly end: Offset;
+  resume(): void;
+}
+
+export interface SheetInfo {
+  /** Sheets used on genkō paper, null on plain paper. */
+  readonly sheets: number | null;
+  /** true when the window forced genkō cells below the chosen size. */
+  readonly shrunk: boolean;
+  readonly canUndo: boolean;
+  readonly canRedo: boolean;
+  readonly composing: boolean;
+}
+
+export interface SheetHandle {
+  text(): string;
+  /** Replaces the document, puts the caret at the start and clears the undo history. */
+  setText(text: string): void;
+  /**
+   * The only programmatic mutation. One undo entry. Returns false and changes nothing while an IME
+   * composition is in progress.
+   */
+  edit(range: TextRange, replacement: string): boolean;
+  select(range: TextRange, opts?: { readonly backward?: boolean }): void;
+  selection(): EditorSelection;
+  /** Painted under the text. The core does not search. `current` indexes the emphasised range. */
+  setHighlights(ranges: readonly TextRange[], current?: number): void;
+  appearance(): Appearance;
+  /** Text, selection and undo history are untouched. An equal value is a no-op. Applied after a composition ends. */
+  setAppearance(appearance: Appearance): void;
+  /** Return false when there is nothing to undo or redo, or while composing. */
+  undo(): boolean;
+  redo(): boolean;
+  suspend(): SuspendToken;
+  info(): SheetInfo;
+  onChange(listener: (change: SheetChange) => void): () => void;
+  focus(): void;
+  /** Removes all DOM and listeners. A second call is a no-op. */
+  destroy(): void;
+}
+
+export function mount(_container: HTMLElement, _options: MountOptions): SheetHandle {
+  throw new Error("not implemented");
+}
