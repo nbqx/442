@@ -5,7 +5,7 @@
   "identifier": "dev.memo.sheet",
   "build": {
     "frontendDist": "../dist",
-    "beforeDevCommand": "pnpm build:tauri",
+    "beforeDevCommand": { "script": "pnpm build:tauri", "wait": true },
     "beforeBuildCommand": "pnpm build:tauri"
   },
   "app": {
