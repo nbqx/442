@@ -47,6 +47,13 @@ export const FILE: Branch = {
   ],
 };
 
+const fullscreenCommand: Leaf = plain(
+  "view.fullscreen",
+  "全画面表示",
+  (app) => app.host.fullscreen.set(!app.host.fullscreen.isOn()),
+  { shortcut: { mac: "Mod+Ctrl+F", other: "F11" }, checked: (app) => app.host.fullscreen.isOn() },
+);
+
 export const SETTINGS_COMMAND: Leaf = plain("settings", "設定…", (app) => app.ui.openSettings(), { shortcut: "Mod+K" });
 
 /** The context menu, top to bottom, plus the leaves reached by their shortcut alone. */
@@ -81,6 +88,7 @@ export const COMMANDS: Branch = {
     findPrompt,
     replacePrompt,
     rule("rule.find"),
+    fullscreenCommand,
     SETTINGS_COMMAND,
     sized("size.larger", "大きく", "Mod+=", (a) => ({ ...a, size: nextSize(a.size, 1) })),
     sized("size.smaller", "小さく", "Mod+-", (a) => ({ ...a, size: nextSize(a.size, -1) })),

@@ -132,7 +132,7 @@ async function load(navigate) {
 const reload = () => load(() => send("Page.reload"));
 
 const MODIFIER = { alt: 1, ctrl: 2, meta: 4, shift: 8 };
-const KEYS = { Enter: 13, Escape: 27, Backspace: 8, Tab: 9, ArrowDown: 40, ArrowUp: 38, ArrowLeft: 37, ArrowRight: 39, " ": 32, "=": 187, 0: 48 };
+const KEYS = { Enter: 13, Escape: 27, Backspace: 8, Tab: 9, ArrowDown: 40, ArrowUp: 38, ArrowLeft: 37, ArrowRight: 39, " ": 32, "=": 187, 0: 48, F11: 122 };
 async function press(key, ...modifiers) {
   const mask = modifiers.reduce((sum, name) => sum + MODIFIER[name], 0);
   const letter = /^[a-z]$/i.test(key);
@@ -309,6 +309,17 @@ async function closeAll(proves) {
   await waitFor(allClosed, proves);
 }
 
+async function installFullscreenStub() {
+  await evaluate(`(() => {
+    const stub = { requested: 0, exited: 0, element: null };
+    window.__fsStub = stub;
+    Element.prototype.requestFullscreen = function () { stub.requested += 1; return Promise.resolve(); };
+    document.exitFullscreen = () => { stub.exited += 1; return Promise.resolve(); };
+    Object.defineProperty(document, "fullscreenElement", { configurable: true, get: () => stub.element });
+    window.__setFullscreen = (on) => { stub.element = on ? document.documentElement : null; document.dispatchEvent(new Event("fullscreenchange")); };
+  })()`);
+}
+
 const SAMPLE =
   "吾輩は猫である。名前はまだ無い。どこで生れたかとんと見当がつかぬ。何でも薄暗いじめじめした所でニャーニャー泣いていた事だけは記憶している。" +
   "吾輩はここで始めて人間というものを見た。しかもあとで聞くとそれは書生という人間中で一番獰悪な種族であったそうだ。" +
@@ -379,13 +390,13 @@ try {
     check((await focusIn(".menu-root")) && (await caretLook()) === "steady", "the open menu holds focus while the sheet is suspended with a steady caret");
     const rows = await rowsOf(".menu-root");
     check(
-      js(rows) === js([["ファイル", false], ["コピー", true], ["貼り付け", false], ["切り取り", true], ["すべて選択", false], ["検索…", false], ["置換…", false], ["設定…", false]]),
-      "the root lists ファイル, the clipboard, find and replace and 設定…, with cut and copy disabled without a selection",
+      js(rows) === js([["ファイル", false], ["コピー", true], ["貼り付け", false], ["切り取り", true], ["すべて選択", false], ["検索…", false], ["置換…", false], ["全画面表示", false], ["設定…", false]]),
+      "the root lists ファイル, the clipboard, find and replace, 全画面表示 and 設定…, with cut and copy disabled without a selection",
       rows,
     );
     check((await evaluate("document.querySelectorAll('.menu-root .menu-rule').length")) === 2, "two rules split the root into three groups");
     const keys = await evaluate(`[...document.querySelectorAll(".menu-root .menu-key")].map((k) => k.textContent)`);
-    check(js(keys) === js(["›", "⌘C", "⌘V", "⌘X", "⌘A", "⌘F", "⌥⌘F", "⌘K"]), "each row shows its shortcut, and ファイル shows ›", keys);
+    check(js(keys) === js(["›", "⌘C", "⌘V", "⌘X", "⌘A", "⌘F", "⌥⌘F", "⌃⌘F", "⌘K"]), "each row shows its shortcut, and ファイル shows ›", keys);
     await closeAll("Esc closes the menu in one press");
     check((await focusOnSink()) && (await caretLook()) === "blinking", "closing the menu resumes the sheet: focus is back and the caret blinks");
     await typeText("X");
@@ -425,7 +436,7 @@ try {
     const moved = await sheet("selection()");
     check(target === 30 && moved.anchor === 30 && moved.head === 30, "a right click on other text puts the caret where it was pressed", { target, moved });
     const rows = await rowsOf(".menu-root");
-    check(rows.length === 8 && js(rows.filter(([label]) => label === "コピー" || label === "切り取り")) === js([["コピー", true], ["切り取り", true]]), "and shows the full menu with コピー and 切り取り disabled", rows);
+    check(rows.length === 9 && js(rows.filter(([label]) => label === "コピー" || label === "切り取り")) === js([["コピー", true], ["切り取り", true]]), "and shows the full menu with コピー and 切り取り disabled", rows);
     await closeAll("Esc closes the full menu");
     check((await sheet("selection()")).head === 30, "closing the menu keeps the caret the right click placed", await sheet("selection()"));
 
@@ -1293,6 +1304,82 @@ try {
   }
 
   {
+    await reload();
+    await sheet("setText('吾輩は猫である')");
+    await select(3);
+    await sheet("focus()");
+    await evaluate(`window.__fs = []; document.addEventListener("fullscreenchange", () => window.__fs.push("change")); document.addEventListener("fullscreenerror", () => window.__fs.push("error"));`);
+    await openMenuAt(450, 200, "headless Chrome: the menu opens to ask for full screen");
+    const row = await rowCenter(".menu-root .menu-row", "全画面表示");
+    await click(row.x, row.y);
+    await sleep(1000);
+    const real = await evaluate(`({ events: window.__fs, element: document.fullscreenElement === null ? null : document.fullscreenElement.tagName, enabled: document.fullscreenEnabled })`);
+    check(real.events.length === 1 && real.events[0] === "error" && real.element === null, "headless Chrome refuses the real requestFullscreen with a fullscreenerror and enters nothing, so the checks below stub the API", real);
+    check((await evaluate(allClosed)) && (await focusOnSink()), "a refused request leaves the menu closed and focus in the sheet");
+  }
+
+  {
+    await reload();
+    await send("Emulation.setDeviceMetricsOverride", { width: WIDTH, height: HEIGHT, deviceScaleFactor: 2, mobile: false });
+    await sheet(`setText(${js(SAMPLE.repeat(3))})`);
+    await select(120);
+    await sheet("focus()");
+    await installFullscreenStub();
+    const label = `document.querySelector('.menu-root .menu-row[data-checked="true"] .menu-label')?.textContent ?? null`;
+    const caretInView = () =>
+      evaluate(`(() => { const c = window.__memoSheet.caretRect(); const s = document.querySelector("#sheet").getBoundingClientRect(); return { x: Math.round(c.x - s.left), y: Math.round(c.y - s.top), inside: c.y >= s.top && c.y + c.height <= s.bottom && c.x >= s.left && c.x <= s.right }; })()`);
+    const text = await sheet("text()");
+
+    await openMenuAt(450, 200, "the menu opens with full screen off");
+    check((await evaluate(label)) === null, "full screen off shows no ✓ on any row");
+    const row = await rowCenter(".menu-root .menu-row", "全画面表示");
+    await click(row.x, row.y);
+    await waitFor(allClosed, "choosing 全画面表示 closes the menu");
+    check((await evaluate("window.__fsStub.requested")) === 1, "choosing 全画面表示 calls requestFullscreen once, on the document element");
+    check(await focusOnSink(), "focus is in the sheet after the choice");
+    const caret = (await sheet("selection()")).head;
+    const before = await caretInView();
+
+    await send("Emulation.setDeviceMetricsOverride", { width: 1400, height: 1000, deviceScaleFactor: 2, mobile: false });
+    await evaluate("window.__setFullscreen(true)");
+    await frames(4);
+    const during = await caretInView();
+    check((await sheet("selection()")).head === caret && (await sheet("text()")) === text, "entering full screen keeps the text and the caret offset", await sheet("selection()"));
+    check(during.inside && (await focusOnSink()), "after entering full screen the sheet has laid out again with the caret in view and focus in the sheet", during);
+    check((await sheet("info().charsPerLine")) > 0 && (await evaluate("document.querySelector('#sheet').getBoundingClientRect().width")) === 1400, "the sheet container fills the larger window");
+
+    await evaluate("window.__setFullscreen(false)");
+    await send("Emulation.setDeviceMetricsOverride", { width: WIDTH, height: HEIGHT, deviceScaleFactor: 2, mobile: false });
+    await frames(4);
+    const after = await caretInView();
+    check(js(after) === js(before) && (await focusOnSink()), "back in the window the caret sits where it did before, relative to the sheet, and focus is in the sheet", { before, after });
+    await typeText("あ");
+    check((await sheet("text()")) === text.slice(0, caret) + "あ" + text.slice(caret), "typing after the round trip continues at the same caret", (await sheet("text()")).slice(caret - 5, caret + 5));
+
+    await evaluate("window.__setFullscreen(true)");
+    await openMenuAt(450, 200, "the menu opens in full screen");
+    check((await evaluate(label)) === "全画面表示", "once the platform reports full screen on, the row shows ✓");
+    const rowOn = await rowCenter(".menu-root .menu-row", "全画面表示");
+    await click(rowOn.x, rowOn.y);
+    await waitFor(allClosed, "choosing it again closes the menu");
+    check((await evaluate("window.__fsStub.exited")) === 1 && (await evaluate("window.__fsStub.requested")) === 1, "choosing it while on calls exitFullscreen, not requestFullscreen again");
+
+    await openMenuAt(450, 200, "the menu opens while the system leaves full screen");
+    await evaluate("window.__setFullscreen(false)");
+    await waitFor(allClosed, "leaving full screen by the system's own means closes an open menu");
+    await frames(4);
+    check(await focusOnSink(), "focus is back in the sheet after the system left full screen");
+    await openMenuAt(450, 200, "the menu opens after full screen ended");
+    check((await evaluate(label)) === null, "a fullscreenchange to off clears the ✓");
+    await press("Escape");
+    await waitFor(allClosed, "Esc still closes the menu");
+
+    await press("f", "ctrl", "meta");
+    await waitFor("window.__fsStub.requested === 2", "Ctrl+Cmd+F asks for full screen on macOS");
+    check(await focusOnSink(), "the chord leaves focus in the sheet");
+  }
+
+  {
     await sheet("setText('')");
     await typeText("下書き");
     await sleep(1500);
@@ -1333,6 +1420,12 @@ try {
     const fresh = await evaluate(`[...document.querySelectorAll(".menu-sub .menu-row")].find((r) => r.textContent.startsWith("新規")).querySelector(".menu-key").textContent`);
     check(fresh === "", "off macOS the 新規 row shows no shortcut, since Ctrl+N belongs to the sheet", fresh);
     await closeAll("Esc closes the menus off macOS");
+    await installFullscreenStub();
+    await press("F11");
+    await waitFor("window.__fsStub.requested === 1", "off macOS F11 asks for full screen");
+    await press("f", "ctrl");
+    await sleep(100);
+    check((await evaluate("window.__fsStub.requested")) === 1, "off macOS Ctrl+F stays the caret's and asks for nothing");
     await send("Emulation.setUserAgentOverride", { userAgent: ua, platform: "MacIntel" });
   }
 

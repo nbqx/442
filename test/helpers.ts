@@ -4,7 +4,7 @@ import type { AppContext } from "../src/app/command-types";
 import type { DocumentSession } from "../src/app/document";
 import { loadSettings, settingsStore, type SettingsStorage } from "../src/app/settings";
 import type { SheetHandle } from "@memo/sheet";
-import type { Host } from "../src/host/types";
+import type { FullscreenControl, Host } from "../src/host/types";
 
 export interface StubSheet extends SheetHandle {
   readonly edits: { start: number; end: number; replacement: string }[];
@@ -51,6 +51,22 @@ export function memoryStorage(): SettingsStorage & { readonly data: Map<string, 
   return { data, getItem: (k) => data.get(k) ?? null, setItem: (k, v) => void data.set(k, v) };
 }
 
+export function stubFullscreen(initial = false): FullscreenControl & { readonly calls: boolean[]; report(on: boolean): void } {
+  let on = initial;
+  const listeners = new Set<(on: boolean) => void>();
+  const calls: boolean[] = [];
+  return {
+    calls,
+    isOn: () => on,
+    set: async (next) => void calls.push(next),
+    onChange: (listener) => (listeners.add(listener), () => listeners.delete(listener)),
+    report(next) {
+      on = next;
+      for (const listener of listeners) listener(next);
+    },
+  };
+}
+
 export function stubApp(host: Partial<Host> = {}): { app: AppContext; sheet: StubSheet; storage: ReturnType<typeof memoryStorage> } {
   const sheet = stubSheet();
   const storage = memoryStorage();
@@ -68,6 +84,7 @@ export function stubApp(host: Partial<Host> = {}): { app: AppContext; sheet: Stu
     kind: "browser",
     files: { open: async () => null, save: async () => null, saveAs: async () => null },
     fonts: { list: async () => ({ families: [], source: "system" }), has: () => false, labelOf: (family) => family },
+    fullscreen: stubFullscreen(),
     ...host,
   };
   return { app: { sheet, host: fullHost, settings, doc, ui: { openSettings: () => undefined } }, sheet, storage };

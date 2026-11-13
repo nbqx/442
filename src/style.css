@@ -95,3 +95,6 @@ html, body { margin: 0; height: 100%; background: var(--paper); color: var(--ink
 }
 .prompt-field::placeholder { color: var(--tone); opacity: 0.6; }
 .prompt-status { padding: calc(var(--k) * 3px) calc(var(--k) * 10px); min-height: calc(var(--k) * 18px); font-size: calc(var(--k) * 10.5px); opacity: 0.7; }
+
+.surface .menu-row { position: relative; }
+.menu-row[data-checked="true"]::before { content: "✓"; position: absolute; left: calc(var(--k) * 2px); font-size: calc(var(--k) * 9px); line-height: calc(var(--k) * 16px); }

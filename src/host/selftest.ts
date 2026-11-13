@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { INK_PROPERTY, range, type Appearance, type SheetHandle } from "@memo/sheet";
 import { runFontExperiment, watchFrames, type SourceRow } from "./font-experiment";
 import { canvasMeasure, probeFamily } from "./fonts";
+import { createTauriFullscreen } from "./fullscreen";
 import { type FileEntry, type FileId, tauriFileCommands } from "./tauri";
 import { createTauriFonts, desktopFonts, type FontEntry, tauriFontCommands } from "./tauri-fonts";
 
@@ -474,6 +475,28 @@ const CHECKS: readonly Check[] = [
         caretAtStartX: round(caret.x),
         caretInRightmost,
       };
+    },
+  },
+  {
+    name: "fullscreen",
+    async run({ sheet, container }) {
+      const control = createTauriFullscreen();
+      const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 2500));
+      const size = (): readonly number[] => [innerWidth, innerHeight];
+      const look = () => ({ on: control.isOn(), size: size(), caret: sheet.selection().head, sinkFocused: document.activeElement === sinkOf(container), windowFocused: document.hasFocus() });
+      sheet.setText("全画面表示");
+      sheet.select(range(2, 2));
+      const windowed = look();
+      const events: boolean[] = [];
+      control.onChange((on) => events.push(on));
+      await control.set(true);
+      await settle();
+      const entered = look();
+      await control.set(false);
+      await settle();
+      const left = look();
+      const ok = !windowed.on && entered.on && !left.on && entered.size[1] !== windowed.size[1] && left.size[0] === windowed.size[0] && left.size[1] === windowed.size[1] && events.join() === "true,false";
+      return { ok, windowed, entered, left, screen: [screen.width, screen.height], events };
     },
   },
 ];

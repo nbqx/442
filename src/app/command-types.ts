@@ -20,11 +20,17 @@ export interface AppContext {
 /** A chord written once for both platforms, with Mod for Command on macOS and Ctrl elsewhere. */
 export type Chord = string;
 
+/** A command whose key differs by platform. */
+export interface PlatformChord {
+  readonly mac: Chord;
+  readonly other: Chord;
+}
+
 interface NodeBase {
   readonly id: string;
   readonly label: string;
   /** Registered globally by deriveShortcuts. */
-  readonly shortcut?: Chord;
+  readonly shortcut?: Chord | PlatformChord;
   /** Shown as a pale hint only; the key belongs to the core. */
   readonly hint?: { readonly mac: Chord; readonly other: Chord };
   /** Reached by its shortcut only, never listed. */
@@ -37,6 +43,8 @@ export interface Leaf extends NodeBase {
   readonly kind: "leaf";
   run(app: AppContext): void | Promise<void>;
   readonly enabled?: (app: AppContext) => boolean;
+  /** Read from the platform each time the menu draws, so a ✓ never outlives the state it shows. */
+  readonly checked?: (app: AppContext) => boolean;
   /** The question a leaf asks before it runs when running it would replace unsaved text, or null when it needs none. */
   readonly confirm?: (app: AppContext) => string | null;
 }
