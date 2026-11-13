@@ -11,6 +11,8 @@ export const CLASS = {
   currentHighlight: "mms-highlight-current",
   selection: "mms-selection",
   composition: "mms-composition",
+  mark: "mms-mark",
+  markLabel: "mms-mark-label",
   caret: "mms-caret",
   sink: "mms-sink",
 } as const;
@@ -35,7 +37,11 @@ const CSS = `
 .${CLASS.layer}{position:absolute;inset:0;pointer-events:none}
 .${CLASS.text}{user-select:none;-webkit-user-select:none}
 .${CLASS.paragraph}{position:absolute}
-.${CLASS.highlight},.${CLASS.selection},.${CLASS.composition},.${CLASS.caret}{position:absolute}
+.${CLASS.highlight},.${CLASS.selection},.${CLASS.composition},.${CLASS.caret},.${CLASS.mark},.${CLASS.markLabel}{position:absolute}
+.${CLASS.mark}{background:${tint(55)}}
+.${CLASS.markLabel}{color:${tint(70)};line-height:1;white-space:nowrap;font-variant-numeric:lining-nums}
+.${CLASS.mark}[data-emphasis="true"]{background:${INK}}
+.${CLASS.markLabel}[data-emphasis="true"]{color:${INK}}
 .${CLASS.highlight}{background:${tint(10)}}
 .${CLASS.currentHighlight}{background:${tint(10)};box-shadow:inset 0 0 0 1px ${INK}}
 .${CLASS.selection}{background:${tint(20)}}

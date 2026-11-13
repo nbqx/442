@@ -9,12 +9,13 @@ import {
   type SinkSelection,
   type Snapshot,
 } from "./edit";
-import { caretInViewport, frameOf, pointInDocument, type Frame, type Viewport } from "./frame";
-import { hitTest, move } from "./geometry";
-import type { MountOptions, SheetChange, SheetHandle, SuspendToken } from "./handle";
+import { blockExtent, caretInViewport, frameOf, pointInDocument, rectOnSurface, type Fit, type Frame, type Viewport } from "./frame";
+import { ALL_BLOCKS, hitTest, lineBoxes, move } from "./geometry";
+import type { MountOptions, SheetChange, SheetEdit, SheetHandle, SuspendToken } from "./handle";
 import { EMPTY_HISTORY, nextRedo, nextUndo, reduceHistory, type History, type HistoryEntry } from "./history";
-import { actionForKey, type KeyAction, type Platform } from "./keys";
+import { IME_KEY_CODE, actionForKey, type KeyAction, type Platform } from "./keys";
 import { LayoutStore, isFresh, paragraphsIn, posOfOffset, type DocLayout } from "./layout-store";
+import type { SideMark } from "./marks";
 import { createPainter, type CaretLook } from "./paint";
 import { attachPointer } from "./pointer";
 import { canvasFaceProbe } from "./canvas-probe";
@@ -33,11 +34,14 @@ import {
   type TextRange,
 } from "./text";
 
-/** composing: the IME owns a span of the text. settling: it ended, and the events that trail the end are still due. */
+/**
+ * composing: the IME owns a span of the text. settling: it ended, and the events that trail the end
+ * are still due. `entry` is the id the composition's history entry will have.
+ */
 type Ime =
   | { readonly phase: "idle" }
-  | { readonly phase: "composing"; readonly before: Snapshot; readonly tail: number }
-  | { readonly phase: "settling"; readonly before: Snapshot; readonly timer: number };
+  | { readonly phase: "composing"; readonly before: Snapshot; readonly tail: number; readonly entry: number }
+  | { readonly phase: "settling"; readonly before: Snapshot; readonly timer: number; readonly entry: number };
 
 interface Suspension {
   readonly selection: SinkSelection;
@@ -56,6 +60,7 @@ interface EditorState {
   readonly fontEpoch: number;
   readonly doc: DocLayout;
   readonly highlights: { readonly ranges: readonly TextRange[]; readonly current: number | null };
+  readonly marks: readonly SideMark[];
   readonly suspended: Suspension | null;
   /** What listeners have not been told yet, and the animation frame that will tell them. */
   readonly pending: { readonly change: SheetChange; readonly frame: number } | null;
@@ -102,10 +107,24 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
   const store = new LayoutStore(measurer);
   const platform = platformOf(view);
   const listeners = new Set<(change: SheetChange) => void>();
+  const editListeners = new Set<(edit: SheetEdit) => void>();
+  const paintListeners = new Set<() => void>();
+  const fit: Fit = options.fit ?? "window";
+  const oneParagraph = options.paragraphs === "one";
+  /** Text is normalised wherever it enters, so offsets never drift from the sink's. */
+  const entering = (text: string): string => {
+    const normal = normalizeNewlines(text);
+    return oneParagraph ? normal.replace(/\n/g, "") : normal;
+  };
+  /** Edits seen since the last commit, which reports them once the layout matches the text. */
+  let unreported: SheetEdit[] = [];
+  let nextEntry = 1;
+  /** True while listeners run that are followed by a draw, or that a draw called. */
+  let quiet = false;
 
   const readViewport = (): Viewport => ({ width: painter.root.clientWidth, height: painter.root.clientHeight });
 
-  sink.reset(normalizeNewlines(options.text));
+  sink.reset(entering(options.text));
   const firstSnapshot = sink.read();
   const firstViewport = readViewport();
   let state: EditorState = {
@@ -118,6 +137,7 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
     fontEpoch: 0,
     doc: store.place(firstSnapshot.text, resolve(options.appearance, firstViewport, 0)),
     highlights: { ranges: [], current: null },
+    marks: [],
     suspended: null,
     pending: null,
     refining: null,
@@ -130,7 +150,7 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
     return { ...ends, affinity: readStamp(state.memory.affinity, ends, state.doc.resolved.hash) ?? "downstream" };
   }
 
-  const frame = (): Frame => frameOf(state.doc, state.viewport);
+  const frame = (): Frame => frameOf(state.doc, state.viewport, fit);
 
   function caretLook(): CaretLook {
     const { start, end } = state.snapshot.selection;
@@ -151,6 +171,7 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
       frame: frame(),
       selection: editorSelection(),
       highlights: state.highlights,
+      marks: state.marks,
       composition: compositionRange(),
       caret: caretLook(),
     });
@@ -158,6 +179,35 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
     if (state.ime.phase === "idle") {
       const { key, em, linePitch } = state.doc.resolved;
       sink.moveTo(sinkPlace(caret, key.direction, linePitch, visible), em);
+    }
+    if (quiet) return;
+    quiet = true;
+    try {
+      for (const listener of [...paintListeners]) listener();
+    } finally {
+      quiet = false;
+    }
+  }
+
+  /** For a change that is not followed by a draw of its own. */
+  function redraw(): void {
+    if (!quiet) draw();
+  }
+
+  function report(edit: Edit, cause: SheetEdit["cause"], entry: number): void {
+    unreported.push({ start: offset(edit.start), removed: edit.removed, inserted: edit.inserted, cause, entry });
+  }
+
+  function reportEdits(): void {
+    if (unreported.length === 0) return;
+    const edits = unreported;
+    unreported = [];
+    const outer = quiet;
+    quiet = true;
+    try {
+      for (const edit of edits) for (const listener of [...editListeners]) listener(edit);
+    } finally {
+      quiet = outer;
     }
   }
 
@@ -259,18 +309,19 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
         ? placeAroundView(now.text, resolved)
         : { doc: state.doc, shift: 0 };
     state = { ...state, snapshot: now, doc: placed.doc };
+    reportEdits();
     if (textChanged || layoutChanged) scheduleRefine(REFINE_DELAY_MS);
     keepView(placed.shift);
     if ((textChanged || selectionChanged || layoutChanged) && painter.reveal()) draw();
     announce({ text: textChanged, selection: selectionChanged, appearance: false });
   }
 
-  function record(edit: Edit, before: SinkSelection, after: SinkSelection, origin: "typing" | "atomic"): void {
-    const entry: HistoryEntry = { ...edit, before, after };
-    state = {
-      ...state,
-      history: reduceHistory(state.history, { type: "record", entry, origin, at: view.performance.now() }),
-    };
+  /** `composed` is the id of a composition whose steps were reported as they happened. */
+  function record(edit: Edit, before: SinkSelection, after: SinkSelection, origin: "typing" | "atomic", composed?: number): void {
+    const entry: HistoryEntry = { ...edit, id: composed ?? nextEntry++, before, after };
+    const history = reduceHistory(state.history, { type: "record", entry, origin, at: view.performance.now() });
+    state = { ...state, history };
+    if (composed === undefined) report(edit, "edit", nextUndo(history)?.id ?? entry.id);
   }
 
   /**
@@ -287,6 +338,9 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
       else if (!sameSelection(before.selection, now.selection)) {
         state = { ...state, history: reduceHistory(state.history, { type: "seal" }) };
       }
+    } else {
+      const step = deriveEdit(state.snapshot, now);
+      if (step !== null) report(step, "edit", state.ime.entry);
     }
     commit(now);
   }
@@ -320,9 +374,11 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
     if (direction === "undo") {
       sink.write(entry.start, entry.start + entry.inserted.length, entry.removed);
       sink.select(entry.before);
+      report({ start: entry.start, removed: entry.inserted, inserted: entry.removed }, "undo", entry.id);
     } else {
       sink.write(entry.start, entry.start + entry.removed.length, entry.inserted);
       sink.select(entry.after);
+      report(entry, "redo", entry.id);
     }
     state = { ...state, history: reduceHistory(state.history, { type: direction }) };
     commit(sink.read());
@@ -391,12 +447,14 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
   /** Ends a composition as one history entry, once the events that trail compositionend have run. */
   function settle(): void {
     if (state.ime.phase !== "settling") return;
-    const { before, timer } = state.ime;
+    const { before, timer, entry } = state.ime;
     view.clearTimeout(timer);
     state = { ...state, ime: { phase: "idle" } };
     const now = sink.read();
+    const step = deriveEdit(state.snapshot, now);
+    if (step !== null) report(step, "edit", entry);
     const edit = deriveEdit(before, now);
-    if (edit !== null) record(edit, before.selection, now.selection, "atomic");
+    if (edit !== null) record(edit, before.selection, now.selection, "atomic", entry);
     commit(now);
     applyRequestedAppearance();
   }
@@ -422,7 +480,11 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
       },
       { direction: state.appearance.applied.direction, platform, selectionIsEmpty: start === end },
     );
-    if (action.kind === "native") return;
+    if (action.kind === "native") {
+      const composing = event.isComposing || event.keyCode === IME_KEY_CODE;
+      if (oneParagraph && event.key === "Enter" && !composing) event.preventDefault();
+      return;
+    }
     event.preventDefault();
     perform(action);
   });
@@ -434,6 +496,10 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
       travel(event.inputType === "historyUndo" ? "undo" : "redo");
       return;
     }
+    if (oneParagraph && (event.inputType === "insertLineBreak" || event.inputType === "insertParagraph")) {
+      event.preventDefault();
+      return;
+    }
     sync();
   });
 
@@ -443,7 +509,7 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
     settle();
     sync();
     const { text, selection } = state.snapshot;
-    state = { ...state, ime: { phase: "composing", before: state.snapshot, tail: text.length - selection.end } };
+    state = { ...state, ime: { phase: "composing", before: state.snapshot, tail: text.length - selection.end, entry: nextEntry++ } };
     sync();
   });
 
@@ -453,14 +519,14 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
     if (state.ime.phase !== "composing") return;
     // WebKit can deliver the committed text after compositionend, so the entry is recorded one task later.
     const timer = view.setTimeout(settle, 0);
-    state = { ...state, ime: { phase: "settling", before: state.ime.before, timer } };
+    state = { ...state, ime: { phase: "settling", before: state.ime.before, timer, entry: state.ime.entry } };
     sync();
   });
 
   sink.on("paste", (event) => {
     if (state.ime.phase !== "idle" || event.clipboardData === null) return;
     event.preventDefault();
-    const pasted = normalizeNewlines(event.clipboardData.getData("text/plain"));
+    const pasted = entering(event.clipboardData.getData("text/plain"));
     const { start, end } = sink.read().selection;
     replace(start, end, pasted, "after");
   });
@@ -523,7 +589,8 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
 
     setText(text) {
       abandonComposition();
-      sink.reset(normalizeNewlines(text));
+      sink.reset(entering(text));
+      unreported = [];
       state = { ...state, history: EMPTY_HISTORY, memory: NO_MEMORY };
       commit(sink.read());
     },
@@ -531,7 +598,7 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
     edit(target, replacement) {
       if (state.ime.phase !== "idle") return false;
       const length = sink.read().text.length;
-      replace(Math.min(target.start, length), Math.min(target.end, length), normalizeNewlines(replacement), "keep");
+      replace(Math.min(target.start, length), Math.min(target.end, length), entering(replacement), "keep");
       return true;
     },
 
@@ -561,7 +628,25 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
 
     setHighlights(ranges, current) {
       state = { ...state, highlights: { ranges, current: current ?? null } };
-      draw();
+      redraw();
+    },
+
+    setMarks(marks) {
+      state = { ...state, marks };
+      redraw();
+    },
+
+    rangeRects(target) {
+      const origin = painter.surfaceOrigin();
+      const at = frame();
+      return lineBoxes(state.doc, target, ALL_BLOCKS).map((box) => {
+        const rect = rectOnSurface(at, box);
+        return { ...rect, x: rect.x + origin.x, y: rect.y + origin.y };
+      });
+    },
+
+    scrollBy(delta) {
+      painter.scrollBlocksBy(delta);
     },
 
     appearance: () => state.appearance.requested,
@@ -610,6 +695,7 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
         charsPerLine: state.doc.resolved.chars,
         reduced: state.doc.resolved.reduced,
         latin: { family: state.doc.resolved.latin.pairing.family, scale: state.doc.resolved.latin.scale, source: state.doc.resolved.latin.pairing.source },
+        blockExtent: blockExtent(state.doc, fit),
       };
     },
 
@@ -617,6 +703,20 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
       listeners.add(listener);
       return () => {
         listeners.delete(listener);
+      };
+    },
+
+    onEdit(listener) {
+      editListeners.add(listener);
+      return () => {
+        editListeners.delete(listener);
+      };
+    },
+
+    onPaint(listener) {
+      paintListeners.add(listener);
+      return () => {
+        paintListeners.delete(listener);
       };
     },
 
@@ -633,6 +733,8 @@ export function mountSheet(container: HTMLElement, options: MountOptions): Sheet
       lifetime.abort();
       resizeObserver.disconnect();
       listeners.clear();
+      editListeners.clear();
+      paintListeners.clear();
       painter.destroy();
       releaseStyle();
     },

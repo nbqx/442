@@ -1,11 +1,36 @@
 import type { Appearance } from "./appearance";
 import type { LatinSource } from "./latin";
 import { mountSheet } from "./editor";
+import type { Fit } from "./frame";
+import type { SideMark } from "./marks";
 import type { EditorSelection, Offset, TextRange } from "./text";
 
 export interface MountOptions {
   readonly text: string;
   readonly appearance: Appearance;
+  /** How the sheet sits in its container. Default "window". */
+  readonly fit?: Fit;
+  /**
+   * one: the text is a single paragraph. A newline cannot be typed, pasted or set, and the core does
+   * nothing on Enter, which is the host's key. Default "many".
+   */
+  readonly paragraphs?: "many" | "one";
+}
+
+/**
+ * One change of the text: `removed` at `start` became `inserted`. A composition reports each of its
+ * steps as it happens. An undo or a redo reports the entry's change as one, reversed for an undo.
+ */
+export interface SheetEdit {
+  readonly start: Offset;
+  readonly removed: string;
+  readonly inserted: string;
+  readonly cause: "edit" | "undo" | "redo";
+  /**
+   * The undo entry the change belongs to. Typing merged into one entry, and every step of one
+   * composition, carry the same number, so a host can keep its own data per entry.
+   */
+  readonly entry: number;
 }
 
 /** What changed since the last notification. At most one call per animation frame. */
@@ -38,6 +63,8 @@ export interface SheetInfo {
   readonly reduced: { readonly size: boolean; readonly chars: boolean };
   /** The Latin face as laid out: null family is the Japanese typeface's own Latin. scale is stone's fonts.latin.scale. */
   readonly latin: { readonly family: string | null; readonly scale: number; readonly source: LatinSource };
+  /** The text's size across its lines, with the margins the fit keeps, in px: the height in lrTb, the width in tbRl. */
+  readonly blockExtent: number;
 }
 
 export interface ViewportRect {
@@ -67,6 +94,16 @@ export interface SheetHandle {
   offsetAt(x: number, y: number): Offset;
   /** Painted under the text. The core does not search. `current` indexes the emphasised range. */
   setHighlights(ranges: readonly TextRange[], current?: number): void;
+  /** Lines and labels drawn beside ranges, in the gap between lines. They take no space in the text. */
+  setMarks(marks: readonly SideMark[]): void;
+  /**
+   * The line boxes of a range in viewport (client) coordinates, one per visual line, for the text as
+   * last drawn. An empty range gives one box of no length at its position. Read it from onPaint to
+   * keep something beside the text.
+   */
+  rangeRects(range: TextRange): ViewportRect[];
+  /** Scrolls across the lines by `delta` px toward the end of the text: down in lrTb, left in tbRl. */
+  scrollBy(delta: number): void;
   appearance(): Appearance;
   /** Text, selection and undo history are untouched. An equal value is a no-op. Applied after a composition ends. */
   setAppearance(appearance: Appearance): void;
@@ -76,6 +113,13 @@ export interface SheetHandle {
   suspend(): SuspendToken;
   info(): SheetInfo;
   onChange(listener: (change: SheetChange) => void): () => void;
+  /**
+   * Every change of the text, in order, before the sheet draws it. A listener may call setMarks and
+   * setHighlights, which are then drawn with the change. setText() replaces the text without a report.
+   */
+  onEdit(listener: (edit: SheetEdit) => void): () => void;
+  /** After the sheet has drawn: on an edit, a scroll, a change of layout or of size. */
+  onPaint(listener: () => void): () => void;
   focus(): void;
   /** Removes all DOM and listeners. A second call is a no-op. */
   destroy(): void;

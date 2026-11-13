@@ -1,6 +1,8 @@
 import type { Edit, SinkSelection } from "./edit";
 
 export interface HistoryEntry extends Edit {
+  /** Given when the entry is recorded. Typing merged into the entry keeps it. */
+  readonly id: number;
   readonly before: SinkSelection;
   readonly after: SinkSelection;
 }

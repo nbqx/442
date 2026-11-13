@@ -832,6 +832,195 @@ try {
   }
 
   {
+    const text = "吾輩は猫である。名前はまだ無い。".repeat(90);
+    await setText(text);
+    await appear({ direction: "tbRl" });
+    await select(0);
+    await frames();
+    const glyphs = () => evaluate(`[...document.querySelectorAll(".mms-para")].map((p) => { const r = p.getBoundingClientRect(); return [r.x, r.y, p.innerHTML]; })`);
+    const marksOf = () => evaluate(`({
+      lines: [...document.querySelectorAll(".mms-mark")].map((m) => { const r = m.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, emphasis: m.dataset.emphasis }; }),
+      labels: [...document.querySelectorAll(".mms-mark-label")].map((m) => { const r = m.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, text: m.textContent, emphasis: m.dataset.emphasis, size: parseFloat(getComputedStyle(m).fontSize), color: getComputedStyle(m).color }; }),
+      highlights: document.querySelectorAll(".mms-highlight").length,
+    })`);
+    const before = await glyphs();
+    await evaluate(`sheet.setMarks([{ range: sheetApi.range(3, 4), label: "1" }, { range: sheetApi.range(28, 33), label: "2" }, { range: sheetApi.range(40, 40), label: "3" }])`);
+    await frames();
+    const marked = await marksOf();
+    check(js(await glyphs()) === js(before), "setMarks leaves every paragraph's markup and position as it was, so no glyph moves", null);
+    const [cat] = await evaluate(`sheet.rangeRects(sheetApi.range(3, 4))`);
+    await select(3);
+    const catTop = await evaluate("sheet.caretRect()");
+    await select(4);
+    const catBottom = await evaluate("sheet.caretRect()");
+    await select(0);
+    check(near(cat.x, catTop.x, 0.01) && near(cat.y, catTop.y, 0.01) && near(cat.width, EM, 0.01) && near(cat.y + cat.height, catBottom.y, 0.01), "rangeRects() of one character is its line box in viewport coordinates: from the caret before it to the caret after it, one em across", [cat, catTop, catBottom]);
+    const side = marked.lines[0];
+    check(marked.lines.length === 3 && side.w <= 1.01 && near(side.h, cat.height, 0.01) && near(side.y, cat.y, 1) && side.x >= cat.x + cat.width + 2 && side.x + side.w <= cat.x + PITCH, "a mark's side line is a hairline as long as its range, in the gap to the right of the column and clear of the next column's box", [side, cat]);
+    const wrapped = marked.lines.slice(1);
+    check(wrapped.length === 2 && near(wrapped[0].h + wrapped[1].h, 5 * EM, 4) && near(wrapped[0].x - wrapped[1].x, PITCH), "a range that wraps has one side line per column, a column pitch apart", wrapped);
+    const label = marked.labels[0];
+    check(marked.labels.map((l) => l.text).join() === "1,2,3" && label.size <= EM / 2 + 0.01 && label.x >= cat.x + cat.width && label.x + label.w <= cat.x + PITCH && label.y >= cat.y + cat.height && label.y < cat.y + cat.height + EM, "the label is a numeral no larger than half an em, in the same gap, just after the end of its range", [label, cat]);
+    check(label.color !== "rgb(128, 128, 128)" && marked.highlights === 0, "an ordinary mark is paler than the ink and tints nothing", label.color);
+    const [gone] = await evaluate(`sheet.rangeRects(sheetApi.range(40, 40))`);
+    const goneLabel = marked.labels[2];
+    check(near(gone.height, 0) && near(gone.width, EM) && goneLabel.y >= gone.y && goneLabel.y < gone.y + EM, "an empty range has a label at its position, no side line, and rangeRects() gives one box of no length there", [gone, goneLabel]);
+
+    await evaluate(`sheet.setMarks([{ range: sheetApi.range(3, 4), label: "1", emphasis: true }])`);
+    const emphasised = await marksOf();
+    check(emphasised.lines.length === 1 && emphasised.lines[0].emphasis === "true" && emphasised.labels[0].color === "rgb(128, 128, 128)" && emphasised.highlights === 1 && js(await glyphs()) === js(before), "an emphasised mark is drawn in full ink over a tinted range, still without moving a glyph", emphasised);
+
+    await evaluate(`window.paints = 0; window.painted = []; window.stopPaint = sheet.onPaint(() => { window.paints += 1; window.painted.push(sheet.rangeRects(sheetApi.range(3, 4))[0].x); })`);
+    await typeCharacter("x");
+    const afterType = await evaluate("[window.paints, window.painted.at(-1)]");
+    check(afterType[0] >= 1 && near(afterType[1], cat.x), "onPaint fires after a keystroke, and rangeRects() read inside it does not draw again or recurse", afterType);
+    await press("z", "meta");
+    await evaluate("window.paints = 0");
+    await mouse("mouseWheel", { x: 400, y: 300 }, { deltaX: 0, deltaY: 60 });
+    await frames();
+    const afterWheel = await evaluate("[window.paints, window.painted.at(-1), sheet.rangeRects(sheetApi.range(3, 4))[0].x]");
+    check(afterWheel[0] >= 1 && near(afterWheel[1], afterWheel[2]) && afterWheel[2] > cat.x + 10, "onPaint fires on a scroll, where rangeRects() has moved with the text", afterWheel);
+    await evaluate("window.paints = 0");
+    await evaluate(`sheet.scrollBy(-1000)`);
+    await frames();
+    const back = await state();
+    check(back.scrollLeft === 0 && (await evaluate("window.paints")) >= 1, "scrollBy() with a negative distance scrolls back toward the start of the text, and is painted", back.scrollLeft);
+    await evaluate(`sheet.scrollBy(120)`);
+    await frames();
+    check((await state()).scrollLeft === -120, "scrollBy() in vertical writing scrolls the columns left by that many px", (await state()).scrollLeft);
+    await evaluate("window.paints = 0");
+    await appear({ direction: "tbRl", size: 20 });
+    await frames();
+    check((await evaluate("window.paints")) >= 1, "onPaint fires on a change of layout", null);
+    await evaluate("window.stopPaint(); window.paints = 0");
+    await typeCharacter("y");
+    check((await evaluate("window.paints")) === 0, "the function onPaint returned removes the listener", null);
+    await press("z", "meta");
+    await appear({});
+    await evaluate(`sheet.scrollBy(90)`);
+    await frames();
+    check((await state()).scrollTop === 90, "scrollBy() in horizontal writing scrolls down", (await state()).scrollTop);
+    await evaluate(`sheet.setMarks([{ range: sheetApi.range(3, 4), label: "1" }])`);
+    await evaluate(`sheet.scrollBy(-90)`);
+    await frames();
+    const under = await marksOf();
+    const [catH] = await evaluate(`sheet.rangeRects(sheetApi.range(3, 4))`);
+    check(under.lines.length === 1 && under.lines[0].h <= 1.01 && near(under.lines[0].w, EM, 1) && under.lines[0].y >= catH.y + catH.height + 2 && under.lines[0].y < catH.y + PITCH, "in horizontal writing the side line runs under its range, in the gap below the line", [under.lines[0], catH]);
+    await evaluate(`sheet.setMarks([])`);
+    check((await marksOf()).lines.length === 0, "setMarks([]) removes every mark", null);
+  }
+
+  await setText("前後");
+  {
+    await evaluate(`window.edits = []; window.drawsPerEdit = []; window.stopEdit = sheet.onEdit((edit) => { window.edits.push(edit); sheet.setMarks([{ range: sheetApi.range(0, 1), label: String(window.edits.length) }]); }); window.paints = 0; window.stopPaint = sheet.onPaint(() => { window.paints += 1; })`);
+    await select(1);
+    await evaluate("window.paints = 0");
+    await typeCharacter("a");
+    const perKey = await evaluate("[window.paints, document.querySelector('.mms-mark-label').textContent]");
+    check(perKey[1] === "1", "a mark set inside onEdit is on screen as soon as the keystroke is drawn", perKey);
+    await typeCharacter("b");
+    const typed = await evaluate("window.edits");
+    check(typed.length === 2 && js(typed.map((e) => [e.start, e.removed, e.inserted, e.cause])) === js([[1, "", "a", "edit"], [2, "", "b", "edit"]]) && typed[0].entry === typed[1].entry, "onEdit reports each keystroke as its own change, and typing the history merged carries one entry id", typed);
+    await press("z", "meta");
+    const undone = (await evaluate("window.edits")).at(-1);
+    check(js([undone.start, undone.removed, undone.inserted, undone.cause]) === js([1, "ab", "", "undo"]) && undone.entry === typed[0].entry, "an undo is reported as the entry's change reversed, with the entry's id", undone);
+    await press("z", "meta", "shift");
+    const redone = (await evaluate("window.edits")).at(-1);
+    check(js([redone.start, redone.removed, redone.inserted, redone.cause]) === js([1, "", "ab", "redo"]) && redone.entry === typed[0].entry, "a redo is reported as the entry's change, with the same id", redone);
+    await evaluate(`sheet.edit(sheetApi.range(0, 1), "まえ")`);
+    const programmatic = (await evaluate("window.edits")).at(-1);
+    check(js([programmatic.start, programmatic.removed, programmatic.inserted, programmatic.cause]) === js([0, "前", "まえ", "edit"]) && programmatic.entry !== typed[0].entry, "edit() is reported under an entry id of its own", programmatic);
+
+    await evaluate("window.edits.length = 0");
+    await evaluate(`sheet.select(sheetApi.range(sheet.text().length, sheet.text().length))`);
+    await send("Input.imeSetComposition", { text: "に", selectionStart: 1, selectionEnd: 1 });
+    await send("Input.imeSetComposition", { text: "にほ", selectionStart: 2, selectionEnd: 2 });
+    const during = await evaluate("window.edits");
+    check(during.length >= 2 && during.every((e) => e.cause === "edit" && e.entry === during[0].entry), "each step of a composition is reported while composing, all under one entry id", during);
+    await send("Input.insertText", { text: "日本" });
+    await sleep(50);
+    await frames();
+    const composed = await evaluate("window.edits");
+    const replay = composed.reduce((t, e) => t.slice(0, e.start) + e.inserted + t.slice(e.start + e.removed.length), "まえab後");
+    check(replay === (await state()).text && replay === "まえab後日本" && composed.every((e) => e.entry === composed[0].entry), "the reported steps of a composition, applied in order, give the committed text, and nothing is reported twice", [replay, composed]);
+    await press("z", "meta");
+    const undoneComposition = (await evaluate("window.edits")).at(-1);
+    check(undoneComposition.cause === "undo" && undoneComposition.entry === composed[0].entry && undoneComposition.removed === "日本", "undoing the composition names the same entry id its steps carried", undoneComposition);
+    await evaluate("window.edits.length = 0");
+    await evaluate(`sheet.setText("新しい")`);
+    check((await evaluate("window.edits.length")) === 0, "setText() replaces the text without an edit report", null);
+    await evaluate("window.stopEdit(); window.stopPaint(); sheet.setMarks([])");
+    await typeCharacter("z");
+    check((await evaluate("window.edits.length")) === 0, "the function onEdit returned removes the listener", null);
+  }
+
+  {
+    await evaluate(`(() => {
+      const box = document.createElement("div");
+      box.id = "note";
+      box.style.cssText = "position:fixed;left:300px;top:100px;width:1px;height:200px;z-index:5";
+      document.body.appendChild(box);
+      window.enters = 0;
+      box.addEventListener("keydown", (event) => { if (event.key === "Enter") window.enters += 1; });
+      window.note = sheetApi.mount(box, { text: ${js("一行目\n二行目")}, appearance: { ...sheetApi.DEFAULT_APPEARANCE, direction: "tbRl", size: 14, maxColumnEm: null }, fit: "content", paragraphs: "one" });
+      window.note.focus();
+    })()`);
+    await frames();
+    const NOTE_EM = 14;
+    const NOTE_PITCH = NOTE_EM * 1.9;
+    const noteState = () => evaluate(`(() => {
+      const box = document.getElementById("note");
+      const scroller = box.querySelector(".mms-scroller");
+      const caret = box.querySelector(".mms-caret").getBoundingClientRect();
+      return { text: note.text(), extent: note.info().blockExtent, chars: note.info().charsPerLine, boxWidth: box.getBoundingClientRect().width, scrollWidth: scroller.scrollWidth, clientWidth: scroller.clientWidth, scrollLeft: scroller.scrollLeft, caret: { x: caret.x, y: caret.y, w: caret.width }, focus: document.activeElement === box.querySelector(".mms-sink"), paras: box.querySelectorAll(".mms-para").length };
+    })()`);
+    const first = await noteState();
+    check(first.text === "一行目二行目" && first.focus, "a one-paragraph sheet drops the newline from the text it is mounted with", first.text);
+    check(near(first.extent, NOTE_EM, 0.01), "a content-fitted sheet with one column reports a block extent of exactly one em, with no margin", first.extent);
+    await evaluate(`document.getElementById("note").style.width = note.info().blockExtent + "px"`);
+    await frames();
+    const fitted = await noteState();
+    check(fitted.scrollWidth === fitted.clientWidth && near(fitted.caret.x, 300, 0.6) && near(fitted.caret.w, NOTE_EM, 0.6), "a container given that extent shows the column edge to edge and has nothing to scroll", fitted);
+    check(fitted.chars === Math.floor((200 - 4 * NOTE_EM) / NOTE_EM), "its column still keeps the margin along the line, so its length follows the container's height", fitted.chars);
+    await evaluate(`note.select(sheetApi.range(6, 6))`);
+    await pressEnter();
+    const entered = await noteState();
+    check(entered.text === "一行目二行目" && (await evaluate("window.enters")) === 1, "Enter in a one-paragraph sheet inserts nothing and reaches the host's own key listener", [entered.text, await evaluate("window.enters")]);
+    const pasted = await evaluate(`(() => {
+      const data = new DataTransfer();
+      data.setData("text/plain", ${js("貼る\r\n付ける\n")});
+      const event = new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true });
+      document.querySelector("#note .mms-sink").dispatchEvent(event);
+      return note.text();
+    })()`);
+    check(pasted === "一行目二行目貼る付ける", "a paste into a one-paragraph sheet loses its newlines", pasted);
+    await evaluate(`note.edit(sheetApi.range(0, 0), ${js("頭\n")})`);
+    const lineBreak = await evaluate(`(() => {
+      const event = new InputEvent("beforeinput", { inputType: "insertLineBreak", bubbles: true, cancelable: true });
+      document.querySelector("#note .mms-sink").dispatchEvent(event);
+      return event.defaultPrevented;
+    })()`);
+    check((await noteState()).text === "頭一行目二行目貼る付ける" && lineBreak === true, "edit() drops a newline too, and a line break asked for by any other input is cancelled", (await noteState()).text);
+    await evaluate(`note.setText(${js("注".repeat(30))})`);
+    await frames();
+    const long = await noteState();
+    const columns = Math.ceil(30 / long.chars);
+    check(columns >= 3 && near(long.extent, (columns - 1) * NOTE_PITCH + NOTE_EM, 0.01), "the block extent grows by one line pitch per column and ends with the last column's box", [long.extent, columns]);
+    await evaluate(`document.getElementById("note").style.width = note.info().blockExtent + "px"`);
+    await frames();
+    await evaluate(`note.select(sheetApi.range(30, 30))`);
+    await frames();
+    const grown = await noteState();
+    check(grown.scrollWidth === grown.clientWidth && grown.scrollLeft === 0 && near(grown.caret.x, 300, 0.6), "resized to the new extent, the last column sits at the container's left edge and the sheet does not scroll to show the caret", grown);
+    await send("Input.imeSetComposition", { text: "ちゅう", selectionStart: 3, selectionEnd: 3 });
+    await pressEnter();
+    await send("Input.insertText", { text: "注" });
+    await sleep(50);
+    check((await noteState()).text === "注".repeat(31), "a composition commits in a one-paragraph sheet", (await noteState()).text.length);
+    await evaluate(`note.destroy(); document.getElementById("note").remove(); sheet.focus()`);
+  }
+
+  {
     await evaluate("sheet.destroy(); sheet.destroy()");
     const left = await evaluate(`[document.querySelectorAll("[class^='mms-']").length, document.querySelectorAll("style[data-memo-sheet]").length]`);
     check(js(left) === js([0, 0]), "destroy() removes every element and the stylesheet, and a second call does nothing", left);

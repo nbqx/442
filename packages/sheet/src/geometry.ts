@@ -129,25 +129,28 @@ export function caretRect(doc: DocLayout, head: Offset, affinity: Affinity): Log
   };
 }
 
-/**
- * One rect per visual line. A rect also covers the gap before its line, so a selection over several
- * lines is one area. A selected "\n" adds half an em after its line. Only paragraphs that reach into
- * visible are visited.
- */
-export function selectionRects(
-  doc: DocLayout,
-  range: TextRange,
-  visible: { readonly from: number; readonly to: number },
-): LogicalRect[] {
-  const { em, linePitch } = doc.resolved;
+export interface BlockRange {
+  readonly from: number;
+  readonly to: number;
+}
+
+export const ALL_BLOCKS: BlockRange = { from: -Infinity, to: Infinity };
+
+/** The part of one visual line a range covers, as the line box between the two boundaries. */
+interface LinePart {
+  readonly box: LogicalRect;
+  /** The line ends its paragraph and the range goes on into the next one. */
+  readonly holdsNewline: boolean;
+}
+
+function lineParts(doc: DocLayout, range: TextRange, visible: BlockRange): LinePart[] {
+  const { em } = doc.resolved;
   const from = posOfOffset(doc, range.start);
   const to = posOfOffset(doc, range.end);
   const firstPara = Math.max(from.para, paragraphAtBlock(doc, visible.from));
   const lastPara = Math.min(to.para, paragraphAtBlock(doc, visible.to));
-  const newlineSize = em / 2;
-  const gap = linePitch - em;
 
-  const rects: LogicalRect[] = [];
+  const parts: LinePart[] = [];
   for (let para = firstPara; para <= lastPara; para++) {
     const paragraph = doc.paragraphs[para];
     const { layout } = paragraph;
@@ -159,16 +162,42 @@ export function selectionRects(
       const start = Math.max(startBoundary, layout.lineStarts[line]);
       const end = Math.min(endBoundary, layout.lineStarts[line + 1]);
       const inline = inlineOfBoundary(doc, layout, line, start);
-      const newline = para < to.para && line === layout.lineCount - 1 ? newlineSize : 0;
-      const inlineSize = inlineOfBoundary(doc, layout, line, end) + newline - inline;
-      if (inlineSize <= 0) continue;
-
-      const block = lineBlock(doc, paragraph, line);
-      const before = block === 0 ? 0 : gap;
-      rects.push({ inline, block: block - before, inlineSize, blockSize: em + before });
+      const inlineSize = inlineOfBoundary(doc, layout, line, end) - inline;
+      parts.push({
+        box: { inline, block: lineBlock(doc, paragraph, line), inlineSize, blockSize: em },
+        holdsNewline: para < to.para && line === layout.lineCount - 1,
+      });
     }
   }
-  return rects;
+  return parts;
+}
+
+/**
+ * One rect per visual line. A rect also covers the gap before its line, so a selection over several
+ * lines is one area. A selected "\n" adds half an em after its line. Only paragraphs that reach into
+ * visible are visited.
+ */
+export function selectionRects(doc: DocLayout, range: TextRange, visible: BlockRange): LogicalRect[] {
+  const { em, linePitch } = doc.resolved;
+  const gap = linePitch - em;
+  return lineParts(doc, range, visible).flatMap(({ box, holdsNewline }) => {
+    const inlineSize = box.inlineSize + (holdsNewline ? em / 2 : 0);
+    if (inlineSize <= 0) return [];
+    const before = box.block === 0 ? 0 : gap;
+    return [{ inline: box.inline, block: box.block - before, inlineSize, blockSize: em + before }];
+  });
+}
+
+/**
+ * The line box under each visual line of a range: one em across the lines, as long as the characters
+ * of the range on that line, with no gap and nothing for a newline. An empty range gives one box of
+ * no length where its caret would be.
+ */
+export function lineBoxes(doc: DocLayout, range: TextRange, visible: BlockRange): LogicalRect[] {
+  if (range.start === range.end) return [{ ...caretRect(doc, range.start, "downstream"), inlineSize: 0 }];
+  return lineParts(doc, range, visible)
+    .map((part) => part.box)
+    .filter((box) => box.inlineSize > 0);
 }
 
 /** The caret position nearest a point. The gap between two lines is split between them. */

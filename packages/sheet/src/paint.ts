@@ -1,7 +1,8 @@
 import { svgString, type Point, type Rect } from "@non-standardworld/stone-engine.js";
 import { blocksIn, caretOnSurface, paragraphOrigin, rectOnSurface, type Frame } from "./frame";
-import { selectionRects, type LogicalRect } from "./geometry";
+import { selectionRects, type BlockRange, type LogicalRect } from "./geometry";
 import { paragraphsIn, type DocLayout, type ParaLayout } from "./layout-store";
+import { besideLine, labelSize, markGeometry, type SideMark } from "./marks";
 import { CLASS } from "./style";
 import { range, type EditorSelection, type TextRange } from "./text";
 
@@ -13,6 +14,7 @@ export interface View {
   readonly frame: Frame;
   readonly selection: EditorSelection;
   readonly highlights: { readonly ranges: readonly TextRange[]; readonly current: number | null };
+  readonly marks: readonly SideMark[];
   readonly composition: TextRange | null;
   readonly caret: CaretLook;
 }
@@ -60,11 +62,8 @@ function place(element: HTMLElement, rect: Rect): void {
 
 /** The line a composition is underlined with: under the line in lrTb, to the right of the column in tbRl. */
 function underlineOf(doc: DocLayout, line: LogicalRect): LogicalRect {
-  const lineBoxEnd = line.block + line.blockSize;
-  const block =
-    doc.resolved.key.direction === "lrTb"
-      ? lineBoxEnd + COMPOSITION_OFFSET
-      : lineBoxEnd - doc.resolved.em - COMPOSITION_OFFSET - COMPOSITION_THICKNESS;
+  const lineStart = line.block + line.blockSize - doc.resolved.em;
+  const block = besideLine(doc, lineStart, COMPOSITION_THICKNESS, COMPOSITION_OFFSET);
   return { inline: line.inline, inlineSize: line.inlineSize, block, blockSize: COMPOSITION_THICKNESS };
 }
 
@@ -81,9 +80,10 @@ export function createPainter(container: HTMLElement): Painter {
   const surface = make(CLASS.surface);
   const marks = make(CLASS.layer);
   const text = make(CLASS.layer, CLASS.text);
+  const sides = make(CLASS.layer);
   const composition = make(CLASS.layer);
   const caret = make(CLASS.caret);
-  surface.append(marks, text, composition, caret);
+  surface.append(marks, text, sides, composition, caret);
   scroller.appendChild(surface);
   root.appendChild(scroller);
   container.appendChild(root);
@@ -120,6 +120,28 @@ export function createPainter(container: HTMLElement): Painter {
   function fit(frame: Frame): void {
     surface.style.width = `${frame.width}px`;
     surface.style.height = `${frame.height}px`;
+  }
+
+  function sideMarks(view: View, shown: BlockRange): HTMLElement[] {
+    const family = view.doc.resolved.key.options.fonts?.latin?.family ?? "";
+    const size = labelSize(view.doc);
+    return view.marks.flatMap((mark) => {
+      const geometry = markGeometry(view.doc, mark, shown);
+      const emphasis = String(mark.emphasis === true);
+      const drawn = geometry.lines.map((line) => box(CLASS.mark, view.frame, line));
+      if (geometry.label !== null && mark.label !== "") {
+        const at = rectOnSurface(view.frame, geometry.label);
+        const label = make(CLASS.markLabel);
+        label.textContent = mark.label;
+        label.style.left = `${at.x}px`;
+        label.style.top = `${at.y}px`;
+        label.style.fontSize = `${size}px`;
+        label.style.fontFamily = family;
+        drawn.push(label);
+      }
+      for (const element of drawn) element.dataset.emphasis = emphasis;
+      return drawn;
+    });
   }
 
   function paintParagraphs(view: View, shown: { from: number; to: number }): void {
@@ -170,10 +192,14 @@ export function createPainter(container: HTMLElement): Painter {
           box(i === current ? CLASS.currentHighlight : CLASS.highlight, frame, rect),
         ),
       );
+      const emphasised = view.marks
+        .filter((mark) => mark.emphasis === true)
+        .flatMap((mark) => selectionRects(view.doc, mark.range, shown).map((rect) => box(CLASS.highlight, frame, rect)));
       const selected = selectionRects(view.doc, range(selection.anchor, selection.head), shown).map((rect) =>
         box(CLASS.selection, frame, rect),
       );
-      marks.replaceChildren(...highlights, ...selected);
+      marks.replaceChildren(...highlights, ...emphasised, ...selected);
+      sides.replaceChildren(...sideMarks(view, shown));
 
       const composing = view.composition === null ? [] : selectionRects(view.doc, view.composition, shown);
       composition.replaceChildren(
