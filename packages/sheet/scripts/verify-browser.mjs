@@ -877,6 +877,13 @@ try {
     const emphasised = await marksOf();
     check(emphasised.lines.length === 1 && emphasised.lines[0].emphasis === "true" && emphasised.labels[0].color === "rgb(128, 128, 128)" && emphasised.highlights === 1 && js(await glyphs()) === js(before), "an emphasised mark is drawn in full ink over a tinted range, still without moving a glyph", emphasised);
 
+    await evaluate(`sheet.setMarks([]); sheet.setHighlights([sheetApi.range(3, 4), sheetApi.range(28, 29)], 1)`);
+    await frames();
+    const found = await evaluate(`[".mms-highlight", ".mms-highlight-current"].map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; })`);
+    const foundAt = await evaluate(`[sheet.rangeRects(sheetApi.range(3, 4))[0], sheet.rangeRects(sheetApi.range(28, 29))[0]]`);
+    check(found.every((r, i) => near(r.x, foundAt[i].x, 0.5) && near(r.y, foundAt[i].y, 0.5) && near(r.w, foundAt[i].width, 0.5) && near(r.h, foundAt[i].height, 0.5)), "a highlight and the current highlight each sit over their own range", { found, foundAt });
+    await evaluate(`sheet.setHighlights([])`);
+
     await evaluate(`window.paints = 0; window.painted = []; window.stopPaint = sheet.onPaint(() => { window.paints += 1; window.painted.push(sheet.rangeRects(sheetApi.range(3, 4))[0].x); })`);
     await typeCharacter("x");
     const afterType = await evaluate("[window.paints, window.painted.at(-1)]");

@@ -38,7 +38,7 @@ const CSS = `
 .${CLASS.layer}{position:absolute;inset:0;pointer-events:none}
 .${CLASS.text}{user-select:none;-webkit-user-select:none}
 .${CLASS.paragraph}{position:absolute}
-.${CLASS.highlight},.${CLASS.selection},.${CLASS.composition},.${CLASS.caret},.${CLASS.mark},.${CLASS.markLabel}{position:absolute}
+.${CLASS.highlight},.${CLASS.currentHighlight},.${CLASS.selection},.${CLASS.composition},.${CLASS.caret},.${CLASS.mark},.${CLASS.markLabel}{position:absolute}
 .${CLASS.mark}{background:${tint(55)}}
 .${CLASS.markLabel}{color:${tint(70)};line-height:1;white-space:nowrap;font-variant-numeric:lining-nums}
 .${CLASS.mark}[data-emphasis="true"]{background:${INK}}
