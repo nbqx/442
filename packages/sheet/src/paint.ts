@@ -1,6 +1,6 @@
 import { svgString, type Point, type Rect } from "@non-standardworld/stone-engine.js";
 import { blocksIn, caretOnSurface, paragraphOrigin, rectOnSurface, type Frame } from "./frame";
-import { selectionRects, type BlockRange, type LogicalRect } from "./geometry";
+import { lineBoxes, selectionRects, type BlockRange, type LogicalRect } from "./geometry";
 import { paragraphsIn, type DocLayout, type ParaLayout } from "./layout-store";
 import { besideLine, labelSize, markGeometry, type SideMark } from "./marks";
 import { CLASS } from "./style";
@@ -194,16 +194,19 @@ export function createPainter(container: HTMLElement): Painter {
 
       const { ranges, current } = view.highlights;
       const highlights = ranges.flatMap((highlighted, i) =>
-        selectionRects(view.doc, highlighted, shown).map((rect) =>
+        lineBoxes(view.doc, highlighted, shown).map((rect) =>
           box(i === current ? CLASS.currentHighlight : CLASS.highlight, frame, rect),
         ),
       );
       const emphasised = view.marks
         .filter((mark) => mark.emphasis === true)
-        .flatMap((mark) => selectionRects(view.doc, mark.range, shown).map((rect) => box(CLASS.highlight, frame, rect)));
-      const selected = selectionRects(view.doc, range(selection.anchor, selection.head), shown).map((rect) =>
-        box(CLASS.selection, frame, rect),
-      );
+        .flatMap((mark) => selectionRects(view.doc, mark.range, shown).map((rect) => box(CLASS.emphasis, frame, rect)));
+      const selectedRange = range(selection.anchor, selection.head);
+      const found = current === null ? undefined : ranges[current];
+      const coversFound = found !== undefined && found.start === selectedRange.start && found.end === selectedRange.end;
+      const selected = coversFound
+        ? []
+        : selectionRects(view.doc, selectedRange, shown).map((rect) => box(CLASS.selection, frame, rect));
       marks.replaceChildren(...highlights, ...emphasised, ...selected);
       sides.replaceChildren(...sideMarks(view, shown));
 

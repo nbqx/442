@@ -848,7 +848,7 @@ try {
     const marksOf = () => evaluate(`({
       lines: [...document.querySelectorAll(".mms-mark")].map((m) => { const r = m.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, emphasis: m.dataset.emphasis }; }),
       labels: [...document.querySelectorAll(".mms-mark-label")].map((m) => { const r = m.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, text: m.textContent, emphasis: m.dataset.emphasis, size: parseFloat(getComputedStyle(m).fontSize), color: getComputedStyle(m).color }; }),
-      highlights: document.querySelectorAll(".mms-highlight").length,
+      emphases: document.querySelectorAll(".mms-emphasis").length,
     })`);
     const before = await glyphs();
     await evaluate(`sheet.setMarks([{ range: sheetApi.range(3, 4), label: "1" }, { range: sheetApi.range(28, 33), label: "2" }, { range: sheetApi.range(40, 40), label: "3" }])`);
@@ -868,21 +868,26 @@ try {
     check(wrapped.length === 2 && near(wrapped[0].h + wrapped[1].h, 5 * EM, 4) && near(wrapped[0].x - wrapped[1].x, PITCH), "a range that wraps has one side line per column, a column pitch apart", wrapped);
     const label = marked.labels[0];
     check(marked.labels.map((l) => l.text).join() === "1,2,3" && label.size <= EM / 2 + 0.01 && label.x >= cat.x + cat.width && label.x + label.w <= cat.x + PITCH && label.y + label.h <= cat.y + 0.5 && label.y > cat.y - EM, "the label is a numeral no larger than half an em, in the same gap, just before the start of its range", [label, cat]);
-    check(label.color !== "rgb(128, 128, 128)" && marked.highlights === 0, "an ordinary mark is paler than the ink and tints nothing", label.color);
+    check(label.color !== "rgb(128, 128, 128)" && marked.emphases === 0, "an ordinary mark is paler than the ink and tints nothing", label.color);
     const [gone] = await evaluate(`sheet.rangeRects(sheetApi.range(40, 40))`);
     const goneLabel = marked.labels[2];
     check(near(gone.height, 0) && near(gone.width, EM) && goneLabel.y >= gone.y && goneLabel.y < gone.y + EM, "an empty range has a label at its position, no side line, and rangeRects() gives one box of no length there", [gone, goneLabel]);
 
     await evaluate(`sheet.setMarks([{ range: sheetApi.range(3, 4), label: "1", emphasis: true }])`);
     const emphasised = await marksOf();
-    check(emphasised.lines.length === 1 && emphasised.lines[0].emphasis === "true" && emphasised.labels[0].color === "rgb(128, 128, 128)" && emphasised.highlights === 1 && js(await glyphs()) === js(before), "an emphasised mark is drawn in full ink over a tinted range, still without moving a glyph", emphasised);
+    check(emphasised.lines.length === 1 && emphasised.lines[0].emphasis === "true" && emphasised.labels[0].color === "rgb(128, 128, 128)" && emphasised.emphases === 1 && js(await glyphs()) === js(before), "an emphasised mark is drawn in full ink over a tinted range, still without moving a glyph", emphasised);
 
-    await evaluate(`sheet.setMarks([]); sheet.setHighlights([sheetApi.range(3, 4), sheetApi.range(28, 29)], 1)`);
+    await evaluate(`sheet.setMarks([]); sheet.setHighlights([sheetApi.range(3, 4), sheetApi.range(200, 201)], 1); sheet.select(sheetApi.range(200, 201))`);
     await frames();
     const found = await evaluate(`[".mms-highlight", ".mms-highlight-current"].map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; })`);
-    const foundAt = await evaluate(`[sheet.rangeRects(sheetApi.range(3, 4))[0], sheet.rangeRects(sheetApi.range(28, 29))[0]]`);
-    check(found.every((r, i) => near(r.x, foundAt[i].x, 0.5) && near(r.y, foundAt[i].y, 0.5) && near(r.w, foundAt[i].width, 0.5) && near(r.h, foundAt[i].height, 0.5)), "a highlight and the current highlight each sit over their own range", { found, foundAt });
+    const foundAt = await evaluate(`[sheet.rangeRects(sheetApi.range(3, 4))[0], sheet.rangeRects(sheetApi.range(200, 201))[0]]`);
+    check(!near(foundAt[0].x, foundAt[1].x, EM) && found.every((r, i) => near(r.x, foundAt[i].x, 0.5) && near(r.y, foundAt[i].y, 0.5) && near(r.w, foundAt[i].width, 0.5) && near(r.h, foundAt[i].height, 0.5)), "a highlight and the current highlight each fit their own characters' line box, leaving out the gap to the line before", { found, foundAt });
+    check((await evaluate(`document.querySelectorAll(".mms-selection").length`)) === 0, "a selection that is the current highlight is not painted over it", null);
     await evaluate(`sheet.setHighlights([])`);
+    await frames();
+    check((await evaluate(`document.querySelectorAll(".mms-selection").length`)) === 1, "the same selection is painted once there is no highlight", null);
+    await select(0);
+
 
     await evaluate(`window.paints = 0; window.painted = []; window.stopPaint = sheet.onPaint(() => { window.paints += 1; window.painted.push(sheet.rangeRects(sheetApi.range(3, 4))[0].x); })`);
     await typeCharacter("x");

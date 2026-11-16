@@ -1088,7 +1088,7 @@ try {
     await waitFor("document.querySelectorAll('.mms-highlight, .mms-highlight-current').length === 2", "typing in find highlights both matches on the sheet");
     const found = await sheet("selection()");
     check(found.anchor === 4 && found.head === 5 && (await focusIn(".prompt")), "select() works while suspended: the next match is selected with focus still in the panel", found);
-    check((await evaluate("document.querySelectorAll('.mms-selection').length")) === 1, "the selected match is painted while the panel has focus");
+    check((await evaluate("[document.querySelectorAll('.mms-highlight-current').length, document.querySelectorAll('.mms-selection').length].join()")) === "1,0", "the selected match is outlined while the panel has focus, with no selection fill over it");
     check((await evaluate("document.querySelector('.prompt-status').textContent")) === "2 / 2", "the status counts the matches", await evaluate("document.querySelector('.prompt-status').textContent"));
     await press("Enter");
     check((await sheet("selection()")).anchor === 0, "Enter goes to the next match, wrapping", await sheet("selection()"));
@@ -1597,7 +1597,7 @@ try {
     const emphasisWhileEditing = await marks();
     const [noneNow] = await rangeRects(none, none + 2);
     const strong = emphasisWhileEditing.lines.filter((l) => l.emphasis === "true");
-    check(strong.length === 1 && Math.abs(strong[0].y - noneNow.y) < 1 && (await evaluate(`document.querySelectorAll("#sheet .mms-highlight").length`)) === 1, "only the string of the note being edited is emphasised in the text", [strong, noneNow]);
+    check(strong.length === 1 && Math.abs(strong[0].y - noneNow.y) < 1 && (await evaluate(`document.querySelectorAll("#sheet .mms-emphasis").length`)) === 1, "only the string of the note being edited is emphasised in the text", [strong, noneNow]);
     await typeText("まだ");
     await frames(3);
     await shotWithCaretShown("nankuri-editing-note");
