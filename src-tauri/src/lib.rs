@@ -2,6 +2,7 @@ use tauri::Manager;
 
 mod files;
 mod fonts;
+mod frame;
 mod fullscreen;
 #[cfg(target_os = "macos")]
 mod menu;
@@ -15,7 +16,15 @@ pub fn run() {
     .manage(files::FileTable::default())
     .manage(fonts::FontTable::default())
     .manage(fullscreen::Fullscreen::default())
+    .manage(frame::BeforeFullscreen::default())
     .setup(|app| {
+      // The window starts hidden so it does not show at the default frame and then jump.
+      if let Some(window) = app.get_webview_window("main") {
+        if remembers_frame() {
+          frame::restore(&window);
+        }
+        window.show()?;
+      }
       let handle = app.handle().clone();
       std::thread::spawn(move || {
         handle.state::<fonts::FontTable>().catalog();
@@ -68,5 +77,26 @@ pub fn run() {
     selftest::selftest_window_probe,
   ]);
 
-  builder.run(tauri::generate_context!()).expect("error while running tauri application");
+  builder
+    .build(tauri::generate_context!())
+    .expect("error while building tauri application")
+    .run(|app, event| match event {
+      tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::CloseRequested { .. }, .. } if label == "main" => save_frame(app),
+      tauri::RunEvent::Exit => save_frame(app),
+      _ => {}
+    });
+}
+
+/// The self-test leaves the user's saved frame alone.
+fn remembers_frame() -> bool {
+  #[cfg(feature = "selftest")]
+  return !selftest::enabled();
+  #[cfg(not(feature = "selftest"))]
+  true
+}
+
+fn save_frame<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+  if let Some(window) = app.get_webview_window("main").filter(|_| remembers_frame()) {
+    frame::save(&window);
+  }
 }

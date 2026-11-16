@@ -12,7 +12,7 @@ pub const CHANGED: &str = "fullscreen-changed";
 /// thread, because native full screen is switched off and simple full screen has no system control.
 #[derive(Default)]
 pub struct Fullscreen {
-  on: AtomicBool,
+  pub(crate) on: AtomicBool,
 }
 
 fn publish<R: Runtime>(app: &AppHandle<R>, now: bool) {
@@ -32,6 +32,9 @@ pub async fn set_sheet_fullscreen<R: Runtime>(window: WebviewWindow<R>, on: bool
   return on_main(&window, move |w| macos::set(w, on)).await?;
   #[cfg(not(target_os = "macos"))]
   {
+    if on && !window.is_fullscreen().unwrap_or(false) {
+      crate::frame::note_before_fullscreen(&window);
+    }
     window.set_fullscreen(on).map_err(|e| e.to_string())?;
     let now = window.is_fullscreen().map_err(|e| e.to_string())?;
     publish(window.app_handle(), now);
@@ -139,6 +142,7 @@ pub mod macos {
     let app = NSApplication::sharedApplication(mtm);
     let keyboard = ns_window.firstResponder();
     if on {
+      crate::frame::note_before_fullscreen(window);
       window.set_simple_fullscreen(true).map_err(|e| e.to_string())?;
       app.setPresentationOptions(HIDDEN);
       ns_window.setBackgroundColor(Some(&NSColor::whiteColor()));

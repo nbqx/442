@@ -16,7 +16,8 @@
         "title": "442",
         "width": 960,
         "height": 800,
-        "resizable": true
+        "resizable": true,
+        "visible": false
       }
     ],
     "security": {
