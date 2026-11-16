@@ -108,7 +108,7 @@ cd src-tauri && cargo test && cargo clippy --all-targets
 - `docs/manual-checks.md`。人の手で確かめること。
 - `src-tauri/icons/icon.svg`。アイコン[^18]のもと。
 
----
+## そして、
 
 **Stack Overflow への投稿数と、開発に AIを利用しているまたは導入予定の開発者の割合**[^19]
 
