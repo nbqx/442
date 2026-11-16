@@ -268,6 +268,8 @@ export function createWorkspace(deps: WorkspaceDeps): Workspace {
       caretRect: () => editor().caretRect(),
       offsetAt: (x, y) => editor().offsetAt(x, y),
       setHighlights: (ranges, current) => editor().setHighlights(ranges, current),
+      rangeRects: (at) => editor().rangeRects(at),
+      onPaint: (listener) => editor().onPaint(listener),
       suspend() {
         const held = editor();
         const token = held.suspend();

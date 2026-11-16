@@ -1,7 +1,7 @@
 import type { Host } from "../host/types";
 import type { Appearance } from "./appearance";
 import type { DocumentSession } from "./document";
-import type { SheetHandle } from "@memo/sheet";
+import type { SheetHandle, TextRange } from "@memo/sheet";
 import type { SettingsStore } from "./settings";
 
 export interface Ui {
@@ -10,7 +10,7 @@ export interface Ui {
 }
 
 /** What a command needs of the editor that has the caret, which is the text's sheet or a note's. */
-export type ActiveEditor = Pick<SheetHandle, "text" | "edit" | "select" | "selection" | "caretRect" | "offsetAt" | "setHighlights" | "suspend" | "info" | "focus">;
+export type ActiveEditor = Pick<SheetHandle, "text" | "edit" | "select" | "selection" | "caretRect" | "offsetAt" | "setHighlights" | "rangeRects" | "onPaint" | "suspend" | "info" | "focus">;
 
 export interface NoteCommands {
   /** True when the mode shows notes and the text has a selection to annotate. */
@@ -76,6 +76,8 @@ export interface PromptStatus {
 export interface PromptSession {
   input(values: Readonly<Record<string, string>>): PromptStatus;
   submit(values: Readonly<Record<string, string>>, opts: { readonly back: boolean; readonly alt: boolean }): PromptStatus | "close";
+  /** The range the panel must not cover, or null when there is none. */
+  current(): TextRange | null;
   /** Esc: undo what the session did to the sheet's view. */
   cancel(): void;
   /** Left for any other reason: keep the result, drop transient painting. */
@@ -85,6 +87,8 @@ export interface PromptSession {
 export interface Prompt extends NodeBase {
   readonly kind: "prompt";
   readonly fields: readonly { readonly name: string; readonly placeholder: string }[];
+  /** The keys the prompt answers to, shown on a line below the fields. */
+  readonly help: string;
   start(app: AppContext): PromptSession;
 }
 

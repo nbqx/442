@@ -64,6 +64,7 @@ export function createSurface(deps: SurfaceDeps): SurfaceControl {
   const motion: Motion = new Map();
   let frame: number | null = null;
   let wheelTimer: number | null = null;
+  let stopPlacingPrompt = (): void => undefined;
   let graceTimer: number | null = null;
   /** Where the pointer last was on the row that opened the submenu: the apex of the safe triangle. */
   let apex: Point | null = null;
@@ -97,7 +98,8 @@ export function createSurface(deps: SurfaceDeps): SurfaceControl {
   prompt.hidden = true;
   const promptFields = element("div", "prompt-fields");
   const promptStatus = element("div", "prompt-status");
-  prompt.append(promptFields, promptStatus);
+  const promptHelp = element("div", "prompt-help");
+  prompt.append(promptFields, promptHelp);
   deps.parent.append(prompt);
   const surfaces = [menu.el, submenu.el, panel.el, prompt];
 
@@ -202,6 +204,7 @@ export function createSurface(deps: SurfaceDeps): SurfaceControl {
       motion.clear();
       settings.revert();
     } else if (state.kind === "prompt") {
+      stopPlacingPrompt();
       if (how === "cancel") state.session.cancel();
       else state.session.finish();
     }
@@ -668,21 +671,38 @@ export function createSurface(deps: SurfaceDeps): SurfaceControl {
     const token = begin();
     leaveView("finish");
     promptFields.replaceChildren(
-      ...node.fields.map((f) => {
+      ...node.fields.map((f, i) => {
         const input = element("input", "prompt-field");
         input.type = "text";
         input.name = f.name;
         input.placeholder = f.placeholder;
         input.autocomplete = "off";
         input.spellcheck = false;
-        return input;
+        const row = element("div", "prompt-row");
+        row.append(input);
+        if (i === 0) row.append(promptStatus);
+        return row;
       }),
     );
+    promptHelp.textContent = node.help;
     state = { kind: "prompt", at, token, node, session: node.start(app), message: "" };
     render();
-    const first = promptFields.querySelector("input");
-    const placed = show(prompt, at, first ?? prompt);
-    state = { ...state, at: placed };
+    prompt.hidden = false;
+    placePrompt();
+    stopPlacingPrompt = sheet.onPaint(placePrompt);
+    (promptFields.querySelector("input") ?? prompt).focus({ preventScroll: true });
+  }
+
+  /** The prompt sits at the bottom left, or at the top left while the current hit would be under it there. */
+  function placePrompt(): void {
+    const hit = state.kind === "prompt" ? state.session.current() : null;
+    const covers = (corner: "bottom" | "top"): boolean => {
+      prompt.dataset.corner = corner;
+      const p = prompt.getBoundingClientRect();
+      return hit !== null && sheet.rangeRects(hit).some((r) => r.x < p.right && r.x + r.width > p.left && r.y < p.bottom && r.y + r.height > p.top);
+    };
+    if (covers("bottom") && !covers("top")) return;
+    prompt.dataset.corner = "bottom";
   }
 
   function promptKey(e: KeyboardEvent): void {

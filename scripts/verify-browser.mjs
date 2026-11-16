@@ -1080,16 +1080,24 @@ try {
     await press("f", "meta");
     await waitFor(promptOpen, "Mod+F opens the find panel");
     await settle();
-    const at = await box(".prompt");
-    check(Math.abs(at.x - caret.x) <= 1 && at.y >= caret.y + caret.height && at.y <= caret.y + caret.height + 8, "the find panel opens just below the caret", { at, caret });
-    const look = await evaluate(`(() => { const s = getComputedStyle(document.querySelector(".prompt")); return [s.backgroundColor, s.borderTopWidth, s.boxShadow, s.borderRadius]; })()`);
-    check(js(look) === js(["rgb(255, 255, 255)", "1px", "none", "0px"]), "the find panel has the same look: white, a 1 px edge, no shadow, square corners", look);
+    const corner = async () => {
+      const [p, w] = await Promise.all([box(".prompt"), evaluate("[innerWidth, innerHeight]")]);
+      return { left: p.x, gap: w[1] - (p.y + p.height), p, w };
+    };
+    const findAt = await corner();
+    check(findAt.left > 0 && findAt.left <= 40 && Math.abs(findAt.gap - findAt.left) <= 1, "the find panel opens at the window's bottom left, as far from the bottom as from the left", { findAt, caret });
+    const look = await evaluate(`(() => { const s = getComputedStyle(document.querySelector(".prompt")); return [s.backgroundColor, s.borderTopWidth, s.borderTopStyle, s.boxShadow, s.borderRadius]; })()`);
+    check(js(look) === js(["rgb(255, 255, 255)", "1px", "dotted", "none", "0px"]), "the find panel is white paper in a 1 px dotted edge, with no shadow", look);
+    const words = await evaluate(`[document.querySelector(".prompt-field").placeholder, document.querySelector(".prompt-help").textContent]`);
+    check(js(words) === js(["検索する文字", "Enter 次へ　Shift+Enter 前へ"]), "the field says what to type, and the keys sit on a line of their own below it", words);
     await typeText("猫");
     await waitFor("document.querySelectorAll('.mms-highlight, .mms-highlight-current').length === 2", "typing in find highlights both matches on the sheet");
     const found = await sheet("selection()");
     check(found.anchor === 4 && found.head === 5 && (await focusIn(".prompt")), "select() works while suspended: the next match is selected with focus still in the panel", found);
     check((await evaluate("[document.querySelectorAll('.mms-highlight-current').length, document.querySelectorAll('.mms-selection').length].join()")) === "1,0", "the selected match is outlined while the panel has focus, with no selection fill over it");
     check((await evaluate("document.querySelector('.prompt-status').textContent")) === "2 / 2", "the status counts the matches", await evaluate("document.querySelector('.prompt-status').textContent"));
+    const countAt = await evaluate(`(() => { const f = document.querySelector(".prompt-field").getBoundingClientRect(), c = document.querySelector(".prompt-status").getBoundingClientRect(); return { f: [f.left, f.right, f.top, f.bottom], c: [c.left, c.top, c.bottom] }; })()`);
+    check(countAt.c[0] >= countAt.f[1] && countAt.c[1] >= countAt.f[2] - 2 && countAt.c[2] <= countAt.f[3] + 2, "the count sits right of the search field, on its line", countAt);
     await press("Enter");
     check((await sheet("selection()")).anchor === 0, "Enter goes to the next match, wrapping", await sheet("selection()"));
     await press("Escape");
@@ -1104,9 +1112,37 @@ try {
     await click(find.x, find.y);
     await waitFor(`${promptOpen} && !(${menuOpen})`, "検索… in the menu opens the find panel in its place");
     await settle();
-    const where = await box(".prompt");
-    check(Math.abs(where.x - 300) <= 1 && Math.abs(where.y - 100) <= 1, "the find panel takes the menu's place", where);
+    const where = await corner();
+    check(js(where) === js(findAt), "the find panel opened from the menu is at the same bottom left, not at the menu", where);
     await closeAll("Esc closes the find panel opened from the menu");
+
+    await sheet(`setText("猫\\n猫")`);
+    await frames();
+    const [line0] = await sheet("rangeRects({ start: 0, end: 1 })");
+    const [line1] = await sheet("rangeRects({ start: 2, end: 3 })");
+    const pitch = line1.y - line0.y;
+    const panelMiddle = findAt.p.y + findAt.p.height / 2;
+    const down = Math.round((panelMiddle - line0.y - line0.height / 2) / pitch);
+    await sheet(`setText("猫" + "\\n".repeat(${down}) + "猫")`);
+    await select(0);
+    await frames();
+    await press("f", "meta");
+    await waitFor(promptOpen, "Mod+F opens find over a hit at the bottom left");
+    await typeText("猫");
+    await waitFor("document.querySelectorAll('.mms-highlight-current').length === 1", "find highlights the first hit");
+    const covering = async () => {
+      await settle();
+      return evaluate(`(() => { const p = document.querySelector(".prompt").getBoundingClientRect(), c = document.querySelector(".mms-highlight-current").getBoundingClientRect(); return { top: p.top, gap: innerHeight - p.bottom, left: p.left, under: c.right > p.left && c.left < p.right && c.bottom > p.top && c.top < p.bottom }; })()`);
+    };
+    const atFirst = await covering();
+    check(!atFirst.under && Math.abs(atFirst.left - findAt.left) <= 1 && Math.abs(atFirst.gap - findAt.gap) <= 1, "with the hit at the top, the find panel stays at the bottom left", atFirst);
+    await press("Enter");
+    const atSecond = await covering();
+    check(!atSecond.under && Math.abs(atSecond.left - findAt.left) <= 1 && Math.abs(atSecond.top - findAt.left) <= 1, "a hit that would be under the panel moves the panel to the top left", { atSecond, down });
+    await press("Enter");
+    const back = await covering();
+    check(!back.under && Math.abs(back.gap - findAt.gap) <= 1, "the panel goes back to the bottom left once the hit is clear of it", back);
+    await closeAll("Esc closes find");
   }
 
   {
@@ -1118,6 +1154,9 @@ try {
     await typeText("猫");
     await press("Tab");
     check(await evaluate("document.activeElement === document.querySelectorAll('.prompt-field')[1]"), "Tab moves to the replacement field");
+    const underlines = await evaluate(`[...document.querySelectorAll(".prompt-row")].map((r) => [getComputedStyle(r).borderBottomWidth, getComputedStyle(r).borderBottomColor])`);
+    check(underlines.length === 2 && underlines.every(([w]) => w === "1px") && underlines[1][1] === "rgb(128, 128, 128)" && underlines[0][1] !== underlines[1][1], "each field is a 1 px underline, in full ink under the field being typed in", underlines);
+    check((await evaluate(`document.querySelector(".prompt-help").textContent`)) === "Enter 1件　Alt+Enter すべて", "replace names its own keys", null);
     await typeText("鳥");
     await press("Enter");
     check((await sheet("text()")) === "鳥と犬と猫" && (await focusIn(".prompt")), "edit() works while suspended: Enter replaces the current match with focus in the panel", await sheet("text()"));
@@ -1448,6 +1487,8 @@ try {
     await waitFor(promptOpen, "Mod+F opens find over the upper tier");
     await typeText("書生");
     await waitFor(`document.querySelectorAll("#sheet .mms-highlight, #sheet .mms-highlight-current").length > 0`, "find highlights its hits in the upper tier");
+    const clear = await evaluate(`(() => { const p = document.querySelector(".prompt").getBoundingClientRect(), c = document.querySelector("#sheet .mms-highlight-current").getBoundingClientRect(); return { p: [p.left, p.top, p.right, p.bottom], c: [c.left, c.top, c.right, c.bottom], open: !(c.right > p.left && c.left < p.right && c.bottom > p.top && c.top < p.bottom) }; })()`);
+    check(clear.open, "the current hit is not under the find panel", clear);
     await closeAll("Esc closes find");
 
     /** Every paragraph of the text tier with its place and its glyphs' places. Paragraphs with the same text share elements, so the order in the DOM says nothing. */

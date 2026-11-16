@@ -61,6 +61,7 @@ function createSession(app: AppContext, mode: Mode): PromptSession {
       }
       return status(hits, current, needle);
     },
+    current: () => (hits.length === 0 ? null : (hits[current] ?? null)),
     cancel() {
       clear();
       sheet.select(range(before.anchor, before.head), { backward: before.head < before.anchor });
@@ -74,7 +75,8 @@ export const findPrompt: Prompt = {
   id: "find",
   label: "検索…",
   shortcut: "Mod+F",
-  fields: [{ name: "needle", placeholder: "検索する文字 (Enter 次へ / Shift+Enter 前へ)" }],
+  fields: [{ name: "needle", placeholder: "検索する文字" }],
+  help: "Enter 次へ　Shift+Enter 前へ",
   start: (app) => createSession(app, "find"),
 };
 
@@ -85,7 +87,8 @@ export const replacePrompt: Prompt = {
   shortcut: "Mod+Alt+F",
   fields: [
     { name: "needle", placeholder: "検索する文字" },
-    { name: "with", placeholder: "置換後 (Enter 1件 / Alt+Enter すべて)" },
+    { name: "with", placeholder: "置換後" },
   ],
+  help: "Enter 1件　Alt+Enter すべて",
   start: (app) => createSession(app, "replace"),
 };
