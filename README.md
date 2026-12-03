@@ -2,7 +2,7 @@
 
 <img src="src-tauri/icons/128x128@2x.png" width="128" alt="442 のアイコン">
 
-なんとなく、紙一枚。
+このコンテンツは、[田中康夫](https://ja.wikipedia.org/wiki/%E7%94%B0%E4%B8%AD%E5%BA%B7%E5%A4%AB)氏に多大なるリスペクトを払い、 [2026 Advent Calendar 2026](https://adventar.org/calendars/13200) のために作成しました。明日は 𝕏 mamemomonga 𝕏 さんです。
 
 <img src="docs/demo.gif" width="720" alt="横組の文章で、設定から文字サイズと行送りを変え、モードをなんクリにする。縦組になり、下の段に注釈が並ぶ。「コーヒー」を選んで ⌘J で注釈を書く。">
 
